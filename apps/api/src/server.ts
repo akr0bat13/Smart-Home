@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { app, store } = buildApp({
+const { app, store } = await buildApp({
   logger: true,
   webDir: path.resolve(here, '../../web/dist'),
   devOrigin: process.env.NODE_ENV === 'production' ? undefined : (process.env.DEV_WEB_ORIGIN ?? 'http://localhost:5173'),

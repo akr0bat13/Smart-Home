@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -10,6 +11,9 @@ import {
   appModeSchema, commandSchema, deviceRoomSchema, enabledSchema, homeModeSchema, quickActionSchema, roomNameSchema,
 } from '@smart-home/shared';
 import { AdapterError } from './adapters/types.js';
+import { AuthError, AuthService } from './auth/service.js';
+import { authPlugin, authStatus } from './auth/plugin.js';
+import { migrate, openDb, type Db } from './db/index.js';
 import { HomeStore } from './store.js';
 
 const status: Record<AdapterError['code'], number> = {
@@ -17,16 +21,24 @@ const status: Record<AdapterError['code'], number> = {
 };
 const idParam = z.object({ id: z.string().min(1).max(60) });
 
-export function buildApp(opts: { store?: HomeStore; webDir?: string; devOrigin?: string; logger?: boolean } = {}) {
+const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
+
+export async function buildApp(opts: { db?: Db; store?: HomeStore; webDir?: string; devOrigin?: string; logger?: boolean } = {}) {
+  const db = opts.db ?? (await openDb());
+  await migrate(db, migrationsDir);
+  const auth = new AuthService(db);
   const store = opts.store ?? new HomeStore();
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 16 * 1024 });
 
+  app.addHook('onClose', async () => { if (!opts.db) await db.close(); });
   app.register(helmet);
   app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
-  if (opts.devOrigin) app.register(cors, { origin: opts.devOrigin });
+  if (opts.devOrigin) app.register(cors, { origin: opts.devOrigin, credentials: true });
+  app.register(authPlugin, { auth, allowedOrigins: opts.devOrigin ? [opts.devOrigin] : [] });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ error: 'validation_error', issues: err.issues.map((i) => i.message) });
+    if (err instanceof AuthError) return reply.code(authStatus[err.code]).send({ error: err.code });
     if (err instanceof AdapterError) return reply.code(status[err.code]).send({ error: err.code, message: err.message });
     const e = err as { statusCode?: number; message: string };
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: 'bad_request', message: e.message });
@@ -40,7 +52,6 @@ export function buildApp(opts: { store?: HomeStore; webDir?: string; devOrigin?:
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/meta', async () => ({ name: 'Smart Home', version: '0.1.0', mode: 'demo', liveAvailable: false }));
   app.get('/api/snapshot', async () => store.snapshot());
-  app.get('/api/auth/session', async () => ({ authenticated: false, liveAvailable: false }));
 
   app.post('/api/mode', async (req, reply) => {
     const { mode } = appModeSchema.parse(req.body);
@@ -81,5 +92,6 @@ export function buildApp(opts: { store?: HomeStore; webDir?: string; devOrigin?:
       return reply.sendFile('index.html');
     });
   }
-  return { app, store };
+  await app.ready();
+  return { app, store, db, auth };
 }

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import { HomeStore } from './store.js';
 
-const post = (app: ReturnType<typeof buildApp>['app'], url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
+const post = (app: Awaited<ReturnType<typeof buildApp>>['app'], url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
 
 describe('demo API', () => {
   it('refreshes all screens after a command and rejects bad input', async () => {
-    const { app } = buildApp();
+    const { app } = await buildApp();
     let r = await post(app, '/api/devices/ac-daikin-09/commands', { type: 'power', on: true });
     expect(r.statusCode).toBe(200);
     expect(r.json().devices.find((d: { id: string }) => d.id === 'ac-daikin-09').state.on).toBe(true);
@@ -15,13 +15,13 @@ describe('demo API', () => {
   });
 
   it('never accepts commands for unsupported capabilities or unconnected devices', async () => {
-    const { app } = buildApp();
+    const { app } = await buildApp();
     expect((await post(app, '/api/devices/ac-daikin-09/commands', { type: 'swing', on: true })).statusCode).toBe(400);
     expect((await post(app, '/api/devices/ac-daikin-24/commands', { type: 'power', on: true })).statusCode).toBe(409);
   });
 
   it('keeps live mode unavailable', async () => {
-    const { app } = buildApp();
+    const { app } = await buildApp();
     expect((await post(app, '/api/mode', { mode: 'live' })).statusCode).toBe(403);
   });
 
