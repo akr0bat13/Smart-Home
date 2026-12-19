@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { canControlDevice, type Device } from '@smart-home/shared';
 import { buildApp } from '../app.js';
+import { HomeStore } from '../store.js';
 
 type Ctx = Awaited<ReturnType<typeof buildApp>>;
 let ctx: Ctx;
@@ -118,32 +120,34 @@ describe('security system is protected on the server', () => {
   });
 
   it('comfort scenarios and quick actions cannot reach security, and security scenarios need security rights', async () => {
-    await call(owner, 'POST', '/api/security/arm');
     const f = await addUser('family');
     expect((await call(f.cookie, 'POST', '/api/automations/armAway/run')).statusCode).toBe(403);
     expect((await call(f.cookie, 'PATCH', '/api/automations/armAway', { enabled: false })).statusCode).toBe(403);
-    await call(f.cookie, 'POST', '/api/home/mode', { mode: 'away' });
-    await call(f.cookie, 'POST', '/api/home/mode', { mode: 'night' });
-    expect((await snap(owner)).security.armed).toBe(true);
   });
 
   it('a lights-only user cannot switch off ACs through quick actions or modes', async () => {
     const f = await addUser('family', { denies: ['climate.control'] });
-    await call(owner, 'POST', '/api/devices/ac-tcl/commands', { type: 'power', on: true });
+    expect(on(await snap(f.cookie), 'ac-tcl')).toBe(true); // seed: running
     expect((await call(f.cookie, 'POST', '/api/quick-actions/ac_off/run')).statusCode).toBe(403);
     await call(f.cookie, 'POST', '/api/home/mode', { mode: 'away' });
-    expect(on(await snap(owner), 'ac-tcl')).toBe(true);
-    expect(on(await snap(owner), 'light-living')).toBe(false);
+    const s = await snap(f.cookie);
+    expect(on(s, 'ac-tcl')).toBe(true);
+    expect(on(s, 'light-living')).toBe(false);
   });
 
-  it('quick actions only affect devices in the caller\'s rooms', async () => {
-    await call(owner, 'POST', '/api/devices/light-living/commands', { type: 'power', on: true });
-    await call(owner, 'POST', '/api/devices/light-bedroom/commands', { type: 'power', on: true });
-    const g = await addUser('guest', { roomIds: ['bedroom'] });
-    await call(g.cookie, 'POST', '/api/quick-actions/lights_off/run');
-    const s = await snap(owner);
-    expect(on(s, 'light-bedroom')).toBe(false);
-    expect(on(s, 'light-living')).toBe(true);
+  it('quick actions and modes only touch devices in the caller\'s rooms (domain level)', () => {
+    const guest = { role: 'guest' as const, grants: [], denies: [], roomIds: ['bedroom'], deviceAllow: [], deviceDeny: [] };
+    const store = new HomeStore();
+    const allow = (d: Device) => canControlDevice(guest, d);
+    store.snapshot().devices.filter((d) => d.deviceType === 'light').forEach((d) => (d.state = { ...d.state, on: true }));
+    store.quickAction('lights_off', allow);
+    const lights = store.snapshot().devices.filter((d) => d.deviceType === 'light');
+    expect(lights.filter((d) => !d.state.on).map((d) => d.id)).toEqual(['light-bedroom']);
+    store.setArmed(true);
+    store.setHomeMode('away', allow);
+    store.setHomeMode('night', allow);
+    expect(store.snapshot().security.armed).toBe(true); // comfort modes never change security
+    expect(store.snapshot().devices.find((d) => d.id === 'ac-tcl')?.state.on).toBe(true);
   });
 });
 

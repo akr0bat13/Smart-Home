@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { AuthError, AuthService, type Principal } from './service.js';
 
 declare module 'fastify' {
-  interface FastifyRequest { principal: Principal | null; sessionToken: string | undefined }
+  interface FastifyRequest { principal: Principal | null; sessionToken: string | undefined; demoId: string }
 }
 
-const secure = () => process.env.NODE_ENV === 'production';
+export const secure = () => process.env.NODE_ENV === 'production';
 export const COOKIE = () => (secure() ? '__Host-sh_session' : 'sh_session');
 const cookieOpts = (expires?: Date) => ({ httpOnly: true, sameSite: 'lax' as const, secure: secure(), path: '/', expires });
 

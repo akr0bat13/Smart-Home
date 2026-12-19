@@ -155,6 +155,13 @@ export const inviteSchema = z.object({
 export const memberUpdateSchema = z.object({ role: roleAssignable, ...accessFields }).partial().strict();
 export const acceptInviteSchema = z.object({ token: z.string().min(10).max(200), password: z.string().min(1).max(128) });
 export const resetPasswordSchema = z.object({ token: z.string().min(10).max(200), password: z.string().min(1).max(128) });
+export const userSettingsSchema = z.object({
+  lang: z.enum(['ru', 'en']).default('ru'),
+  theme: z.enum(['light', 'dark', 'system']).default('system'),
+  notify: z.boolean().default(true),
+  favorites: z.array(z.string().max(60)).max(50).default([]),
+});
+export type UserSettings = z.infer<typeof userSettingsSchema>;
 export const sirenSchema = z.object({ on: z.boolean() });
 export const enabledSchema = z.object({ enabled: z.boolean() });
 

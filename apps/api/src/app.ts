@@ -13,7 +13,7 @@ import { authPlugin, authStatus } from './auth/plugin.js';
 import { migrate, openDb, type Db } from './db/index.js';
 import { MemberService } from './auth/members.js';
 import { HttpError, registerRoutes } from './routes.js';
-import { HomeStore } from './store.js';
+import { DemoSandboxes } from './sandboxes.js';
 
 const status: Record<AdapterError['code'], number> = {
   not_connected: 409, unsupported: 400, invalid_state: 409, rate_limited: 429, auth_failed: 401, upstream_error: 502,
@@ -21,11 +21,11 @@ const status: Record<AdapterError['code'], number> = {
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
-export async function buildApp(opts: { db?: Db; store?: HomeStore; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean } = {}) {
+export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean } = {}) {
   const db = opts.db ?? (await openDb());
   await migrate(db, migrationsDir);
   const auth = new AuthService(db);
-  const store = opts.store ?? new HomeStore();
+  const sandboxes = opts.sandboxes ?? new DemoSandboxes();
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 16 * 1024 });
 
   app.addHook('onClose', async () => { if (!opts.db) await db.close(); });
@@ -45,7 +45,7 @@ export async function buildApp(opts: { db?: Db; store?: HomeStore; webDir?: stri
     return reply.code(500).send({ error: 'internal_error' });
   });
 
-  registerRoutes(app, { strict: !opts.relaxLimits, store, auth, members: new MemberService(db, auth) });
+  registerRoutes(app, { db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });
@@ -55,5 +55,5 @@ export async function buildApp(opts: { db?: Db; store?: HomeStore; webDir?: stri
     });
   }
   await app.ready();
-  return { app, store, db, auth };
+  return { app, sandboxes, db, auth };
 }
