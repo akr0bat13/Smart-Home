@@ -52,6 +52,7 @@ export const authPlugin = fp(async function authPlugin(app: FastifyInstance, opt
     const { email, password } = credentials.parse(req.body);
     const s = await auth.login(email, password, req.headers['user-agent']);
     reply.setCookie(COOKIE(), s.token, cookieOpts(s.expiresAt));
+    req.principal = await auth.authenticate(s.token); // lets the audit log attribute the sign-in
     return { ok: true };
   });
 

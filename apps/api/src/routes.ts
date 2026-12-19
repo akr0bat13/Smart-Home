@@ -132,6 +132,20 @@ export function registerRoutes(app: FastifyInstance, deps: { db: Db; strict: boo
     return { ok: true };
   });
 
+  app.get('/api/audit', async (req) => {
+    const p = need(req, 'audit.view');
+    const q = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+      before: z.coerce.number().int().optional(),
+      result: z.enum(['ok', 'denied', 'error']).optional(),
+    }).parse(req.query);
+    const rows = await db.query(
+      `select id, at, user_id, user_name, action, target, result, mode, meta from audit_log
+        where home_id = $1 and ($2::bigint is null or id < $2) and ($3::text is null or result = $3) order by id desc limit $4`,
+      [p.homeId, q.before ?? null, q.result ?? null, q.limit]);
+    return rows.map((r) => ({ ...r, id: Number(r.id) }));
+  });
+
   // --- per-user settings, kept in PostgreSQL
   app.get('/api/me/settings', async (req) => {
     const p = realUser(req);

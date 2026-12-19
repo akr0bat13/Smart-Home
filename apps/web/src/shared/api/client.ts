@@ -9,6 +9,7 @@ export interface MemberInput {
   role: Exclude<Role, 'owner'>; grants: string[]; denies: string[]; roomIds: string[] | null; deviceAllow: string[]; deviceDeny: string[]; accessExpiresAt: string | null;
 }
 export interface Invitation { id: string; email: string; name: string; role: Role; expiresAt: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' }
+export interface AuditRow { id: number; at: string; user_name: string | null; action: string; target: string | null; result: 'ok' | 'denied' | 'error'; mode: 'demo' | 'live'; meta: Record<string, unknown> }
 export interface SessionRow { id: string; userAgent: string | null; createdAt: string; lastSeenAt: string; current?: boolean }
 
 
@@ -60,5 +61,6 @@ export const api = {
   invitations: () => request<Invitation[]>('/invitations'),
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
   revokeInvitation: (id: string) => request<unknown>(`/invitations/${id}`, 'DELETE'),
+  audit: (q: { before?: number; limit: number; result?: string }) => request<AuditRow[]>(`/audit?${new URLSearchParams({ limit: String(q.limit), ...(q.before ? { before: String(q.before) } : {}), ...(q.result ? { result: q.result } : {}) })}`),
   requestLive: () => request<unknown>('/mode', 'POST', { mode: 'live' }),
 };

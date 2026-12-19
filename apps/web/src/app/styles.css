@@ -226,3 +226,6 @@ label.check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .matrix th, .matrix td { text-align: center; padding: 8px 10px; }
 .matrix th:first-child { text-align: left; white-space: normal; min-width: 180px; }
 .matrix .group-row th { text-align: left; background: var(--surface-2); color: var(--ink); font-size: 13px; }
+.log-row { align-items: flex-start; flex-wrap: wrap; }
+.log-main { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.log-side { display: grid; justify-items: end; gap: 4px; flex: none; }

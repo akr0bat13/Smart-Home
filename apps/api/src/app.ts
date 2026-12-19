@@ -13,6 +13,7 @@ import { authPlugin, authStatus } from './auth/plugin.js';
 import { migrate, openDb, type Db } from './db/index.js';
 import { MemberService } from './auth/members.js';
 import { HttpError, registerRoutes } from './routes.js';
+import { registerAudit } from './audit.js';
 import { DemoSandboxes } from './sandboxes.js';
 
 const status: Record<AdapterError['code'], number> = {
@@ -45,6 +46,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     return reply.code(500).send({ error: 'internal_error' });
   });
 
+  registerAudit(app, db);
   registerRoutes(app, { db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
