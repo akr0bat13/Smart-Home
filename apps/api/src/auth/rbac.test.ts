@@ -146,7 +146,7 @@ describe('security system is protected on the server', () => {
     store.setArmed(true);
     store.setHomeMode('away', allow);
     store.setHomeMode('night', allow);
-    expect(store.snapshot().security.armed).toBe(true); // comfort modes never change security
+    expect(store.snapshot().security?.armed).toBe(true); // comfort modes never change security
     expect(store.snapshot().devices.find((d) => d.id === 'ac-tcl')?.state.on).toBe(true);
   });
 });
