@@ -10,6 +10,7 @@ import { AuthError, AuthService, type Principal } from './auth/service.js';
 import { newToken } from './auth/crypto.js';
 import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
+import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
 import type { HomeStore } from './store.js';
 
@@ -21,8 +22,8 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService }) {
-  const { db, sandboxes, auth, members } = deps;
+export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService }) {
+  const { db, sandboxes, auth, members, vault } = deps;
   const DEMO_COOKIE = secure() ? '__Host-sh_demo' : 'sh_demo';
 
   // Anonymous visitors get an opaque id (not a login) that selects their private demo sandbox.
@@ -144,6 +145,36 @@ export function registerRoutes(app: FastifyInstance, deps: { db: Db; strict: boo
         where home_id = $1 and ($2::bigint is null or id < $2) and ($3::text is null or result = $3) order by id desc limit $4`,
       [p.homeId, q.before ?? null, q.result ?? null, q.limit]);
     return rows.map((r) => ({ ...r, id: Number(r.id) }));
+  });
+
+  // --- vendor integrations: credentials are write-only (stored encrypted, never returned)
+  const vendor = z.object({ id: z.enum(['lifesmart', 'tcl', 'xiaomi', 'tuya', 'solarcloud', 'homeassistant']) });
+  const credentials = z.object({
+    appKey: z.string().min(1).max(200), appToken: z.string().min(1).max(400),
+    userId: z.string().max(200).optional(), userToken: z.string().max(400).optional(), region: z.string().max(20).optional(),
+  }).strict();
+  app.get('/api/integrations', async (req) => {
+    const p = need(req, 'integrations.view');
+    const rows = await db.query<{ id: string; status: string; has: boolean }>(
+      'select id, status, credentials_enc is not null as has from integrations where home_id = $1', [p.homeId]);
+    return { encryptionReady: !!vault, items: rows.map((r) => ({ id: r.id, status: r.status, hasCredentials: r.has })) };
+  });
+  app.put('/api/integrations/:id/credentials', async (req) => {
+    const p = need(req, 'integrations.manage');
+    const { id } = vendor.parse(req.params);
+    const data = credentials.parse(req.body);
+    if (!vault) throw new HttpError(503, 'encryption_not_configured');
+    // Saved only. Status stays not_connected until the connection is verified read-only with the owner.
+    await db.query(
+      `insert into integrations (home_id, id, status, credentials_enc) values ($1, $2, 'not_connected', $3)
+       on conflict (home_id, id) do update set credentials_enc = excluded.credentials_enc, status = 'not_connected', connected_at = null`,
+      [p.homeId, id, vault.encrypt(data as Record<string, string>)]);
+    return { ok: true };
+  });
+  app.delete('/api/integrations/:id/credentials', async (req) => {
+    const p = need(req, 'integrations.manage');
+    await db.query('delete from integrations where home_id = $1 and id = $2', [p.homeId, vendor.parse(req.params).id]);
+    return { ok: true };
   });
 
   // --- per-user settings, kept in PostgreSQL

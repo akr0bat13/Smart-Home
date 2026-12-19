@@ -11,6 +11,7 @@ const ACTIONS: Record<string, string> = {
   'POST /api/home/mode': 'home.mode', 'POST /api/quick-actions/:id/run': 'quick.run',
   'POST /api/security/arm': 'security.arm', 'POST /api/security/disarm': 'security.disarm', 'POST /api/security/siren': 'security.siren',
   'PATCH /api/automations/:id': 'automation.toggle', 'POST /api/automations/:id/run': 'automation.run',
+  'PUT /api/integrations/:id/credentials': 'integration.credentials', 'DELETE /api/integrations/:id/credentials': 'integration.remove',
   'POST /api/mode': 'mode.switch', 'POST /api/demo/reset': 'demo.reset',
   'PATCH /api/members/:id': 'member.update', 'POST /api/members/:id/block': 'member.block', 'POST /api/members/:id/unblock': 'member.unblock',
   'DELETE /api/members/:id': 'member.revoke', 'POST /api/members/:id/reset-link': 'member.resetLink',

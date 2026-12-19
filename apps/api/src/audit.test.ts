@@ -67,6 +67,24 @@ describe('activity log', () => {
     expect((await call(fam, 'GET', '/api/audit')).statusCode).toBe(403);
   });
 
+  it('stores vendor credentials encrypted, never returns or logs them', async () => {
+    process.env.ENCRYPTION_KEY = Buffer.alloc(32, 3).toString('base64');
+    const { app, db } = await buildApp({ relaxLimits: true });
+    await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { setupToken: 'bootstrap-token-for-tests', email: 'o2@example.com', name: 'O2', password: PW } });
+    const r = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'o2@example.com', password: PW }, headers: H });
+    const cookie = `${r.cookies[0]!.name}=${r.cookies[0]!.value}`;
+    const put = await app.inject({ method: 'PUT', url: '/api/integrations/lifesmart/credentials', payload: { appKey: 'KEY-VALUE-1', appToken: 'TOKEN-VALUE-2' }, headers: { ...H, cookie } });
+    expect(put.statusCode).toBe(200);
+    const list = await app.inject({ url: '/api/integrations', headers: { cookie } });
+    expect(list.json().items[0]).toEqual({ id: 'lifesmart', status: 'not_connected', hasCredentials: true });
+    await settle();
+    const dump = JSON.stringify(await db.query('select * from integrations')) + JSON.stringify(await db.query('select * from audit_log')) + list.body;
+    expect(dump).not.toContain('KEY-VALUE-1');
+    expect(dump).not.toContain('TOKEN-VALUE-2');
+    await app.close();
+    delete process.env.ENCRYPTION_KEY;
+  });
+
   it('safeMeta keeps only allow-listed, non-sensitive keys', () => {
     expect(safeMeta({ type: 'power', password: 'x', token: 'y', secret: 'z', on: true, note: 'free text' })).toEqual({ type: 'power', on: true });
   });
