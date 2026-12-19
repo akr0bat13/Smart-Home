@@ -26,3 +26,6 @@ Railway builds with `railway.json` (`pnpm build`, start `pnpm start`, health che
 
 ## Docs
 [API](docs/API.md) · [Changelog](CHANGELOG.md). Product docs live in Notion.
+
+## v0.2 — accounts and access
+Env (Railway Variables only): `DATABASE_URL` (Postgres; otherwise in-memory PGlite), `BOOTSTRAP_TOKEN` (one-time, creates the first Owner at `/setup`), `ENCRYPTION_KEY` (32 bytes base64, encrypts vendor credentials). Accounts are invite-only. `pnpm check` runs lint, typecheck, tests, build.

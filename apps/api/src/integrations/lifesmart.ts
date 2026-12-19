@@ -66,6 +66,7 @@ export class LifeSmartAdapter implements IntegrationAdapter {
   }
   refreshState = (id: string) => this.getDeviceState(id);
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async executeCommand(_device: Device, _command: Command): Promise<CommandResult> {
     throw new AdapterError('unsupported', 'LifeSmart control is disabled: read-only phase');
   }
