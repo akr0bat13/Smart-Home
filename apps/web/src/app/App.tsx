@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { Bot, Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, WashingMachine, Zap, WifiOff } from 'lucide-react';
 import { Appliances } from '../pages/Appliances';
@@ -10,9 +11,21 @@ import { More } from '../pages/More';
 import { RoomDetail, Rooms } from '../pages/Rooms';
 import { Security } from '../pages/Security';
 import { Settings } from '../pages/Settings';
+import { Login, Setup, TokenPassword } from '../pages/account/AuthPages';
+import { Members } from '../pages/account/Members';
+import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/AccessPages';
+import { ActivityLog } from '../pages/account/ActivityLog';
+import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtTime } from '../shared/lib/format';
+import { NoAccess } from '../shared/ui';
+
+/** A section shows in navigation only if the server sent at least one of its permissions. */
+const needs: Record<string, string[]> = {
+  '/climate': ['climate.view'], '/energy': ['energy.view'], '/garden': ['irrigation.view'], '/appliances': ['appliances.view'],
+  '/security': ['cameras.view', 'security.view', 'sensors.view'], '/automations': ['automations.view'],
+};
 
 const main = [
   { to: '/', label: 'nav.home', Icon: HomeIcon, end: true },
@@ -37,14 +50,20 @@ const NavItem = ({ to, label, Icon, end }: Item) => {
 export function App() {
   const { t, lang } = useT();
   const { stale, savedAt, loading } = useHome();
-  const nav = (items: Item[]) =>
-    items.map((i) => <NavItem key={i.to} {...i} />);
+  const { user } = useSession();
+  useSettingsSync();
+  const { snapshot } = useHome();
+  const perms = new Set(snapshot?.access.permissions ?? []);
+  const allowed = (i: Item) => !needs[i.to] || needs[i.to]!.some((p) => perms.has(p));
+  const nav = (items: Item[]) => items.filter(allowed).map((i) => <NavItem key={i.to} {...i} />);
+  const guard = (path: string, title: string, el: ReactElement) => (!snapshot || allowed({ to: path, label: '', Icon: HomeIcon }) ? el : <NoAccess title={t(title)} />);
 
   return (
     <div className="shell">
       <aside className="sidebar" aria-label={t('nav.main')}>
         <div className="brand"><span className="brand-mark" />Smart Home</div>
         <nav>{nav(main)}<hr />{nav(extra)}</nav>
+        <div className="sidebar-user">{user ? <NavLink to="/settings/profile">{user.name} · {t(`role.${user.role}`)}</NavLink> : <NavLink to="/login">{t('auth.signIn')}</NavLink>}</div>
       </aside>
       <div className="content">
         <div className="banners">
@@ -58,13 +77,23 @@ export function App() {
             <Route path="/" element={<Home />} />
             <Route path="/rooms" element={<Rooms />} />
             <Route path="/rooms/:id" element={<RoomDetail />} />
-            <Route path="/climate" element={<Climate />} />
-            <Route path="/energy" element={<Energy />} />
-            <Route path="/garden" element={<Garden />} />
-            <Route path="/appliances" element={<Appliances />} />
-            <Route path="/security" element={<Security />} />
-            <Route path="/automations" element={<Automations />} />
+            <Route path="/climate" element={guard('/climate', 'nav.climate', <Climate />)} />
+            <Route path="/energy" element={guard('/energy', 'nav.energy', <Energy />)} />
+            <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />
+            <Route path="/appliances" element={guard('/appliances', 'nav.appliances', <Appliances />)} />
+            <Route path="/security" element={guard('/security', 'nav.security', <Security />)} />
+            <Route path="/automations" element={guard('/automations', 'nav.automations', <Automations />)} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/settings/profile" element={<Profile />} />
+            <Route path="/settings/members" element={<Members />} />
+            <Route path="/settings/roles" element={<RolesMatrix />} />
+            <Route path="/settings/sessions" element={<Sessions />} />
+            <Route path="/settings/invitations" element={<Invitations />} />
+            <Route path="/settings/activity" element={<ActivityLog />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/setup" element={<Setup />} />
+            <Route path="/accept" element={<TokenPassword kind="accept" />} />
+            <Route path="/reset" element={<TokenPassword kind="reset" />} />
             <Route path="/more" element={<More />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

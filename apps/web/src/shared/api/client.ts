@@ -1,4 +1,16 @@
-import type { Command, HomeMode, Snapshot } from '@smart-home/shared';
+import type { Command, HomeMode, Role, Snapshot, UserSettings } from '@smart-home/shared';
+
+export interface SessionInfo { authenticated: boolean; user: { id: string; name: string; email: string; role: Role; homeId: string } | null }
+export interface Member {
+  id: string; name: string; email: string; role: Role; status: 'active' | 'blocked'; lastLoginAt: string | null;
+  roomIds: string[] | null; grants: string[]; denies: string[]; deviceAllow: string[]; deviceDeny: string[]; accessExpiresAt: string | null;
+}
+export interface MemberInput {
+  role: Exclude<Role, 'owner'>; grants: string[]; denies: string[]; roomIds: string[] | null; deviceAllow: string[]; deviceDeny: string[]; accessExpiresAt: string | null;
+}
+export interface Invitation { id: string; email: string; name: string; role: Role; expiresAt: string; status: 'pending' | 'accepted' | 'revoked' | 'expired' }
+export interface SessionRow { id: string; userAgent: string | null; createdAt: string; lastSeenAt: string; current?: boolean }
+
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string) { super(code); }
@@ -28,5 +40,25 @@ export const api = {
   runAutomation: (id: string) => request<Snapshot>(`/automations/${id}/run`, 'POST'),
   readNotifications: () => request<Snapshot>('/notifications/read', 'POST'),
   reset: () => request<Snapshot>('/demo/reset', 'POST'),
+  session: () => request<SessionInfo>('/auth/session'),
+  login: (email: string, password: string) => request<unknown>('/auth/login', 'POST', { email, password }),
+  logout: () => request<unknown>('/auth/logout', 'POST', {}),
+  setup: (b: { setupToken: string; email: string; name: string; password: string }) => request<unknown>('/auth/setup', 'POST', b),
+  acceptInvite: (token: string, password: string) => request<unknown>('/auth/accept-invite', 'POST', { token, password }),
+  resetPassword: (token: string, password: string) => request<unknown>('/auth/reset-password', 'POST', { token, password }),
+  changePassword: (oldPassword: string, newPassword: string) => request<unknown>('/auth/password', 'POST', { oldPassword, newPassword }),
+  mySessions: () => request<SessionRow[]>('/auth/sessions'),
+  revokeMySession: (id: string) => request<unknown>(`/auth/sessions/${id}`, 'DELETE'),
+  getSettings: () => request<UserSettings>('/me/settings'),
+  putSettings: (s: UserSettings) => request<UserSettings>('/me/settings', 'PUT', s),
+  members: () => request<Member[]>('/members'),
+  updateMember: (id: string, patch: Partial<MemberInput>) => request<unknown>(`/members/${id}`, 'PATCH', patch),
+  blockMember: (id: string, blocked: boolean) => request<unknown>(`/members/${id}/${blocked ? 'block' : 'unblock'}`, 'POST', {}),
+  revokeMember: (id: string) => request<unknown>(`/members/${id}`, 'DELETE'),
+  memberResetLink: (id: string) => request<{ token: string; expiresInMinutes: number }>(`/members/${id}/reset-link`, 'POST', {}),
+  memberSessions: (id: string) => request<SessionRow[]>(`/members/${id}/sessions`),
+  invitations: () => request<Invitation[]>('/invitations'),
+  invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
+  revokeInvitation: (id: string) => request<unknown>(`/invitations/${id}`, 'DELETE'),
   requestLive: () => request<unknown>('/mode', 'POST', { mode: 'live' }),
 };

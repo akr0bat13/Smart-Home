@@ -1,5 +1,7 @@
+import { accessRows } from './dictionary.access';
+
 /** [key, ru, en]. Seeded device/room/event names from the API are keys in this table. */
-export const rows: [string, string, string][] = [
+const baseRows: [string, string, string][] = [
   // navigation
   ['nav.main', 'Основная навигация', 'Main navigation'],
   ['nav.home', 'Главная', 'Home'], ['nav.rooms', 'Комнаты', 'Rooms'], ['nav.climate', 'Климат', 'Climate'],
@@ -128,3 +130,5 @@ export const rows: [string, string, string][] = [
   ['event.sirenOn', 'Сирена включена', 'Siren on'], ['event.sirenOff', 'Сирена выключена', 'Siren off'],
   ['auto.armAway', 'Охрана при уходе', 'Arm when leaving'], ['action.arm', 'поставить на охрану', 'arm the home'],
 ];
+
+export const rows = [...baseRows, ...accessRows];
