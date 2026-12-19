@@ -1,0 +1,132 @@
+import { z } from 'zod';
+
+/** Seeded names/messages are i18n keys; user-entered names are free text. */
+export type I18nParams = Record<string, string | number>;
+
+export type DeviceType =
+  | 'light' | 'ac' | 'door_sensor' | 'camera' | 'irrigation' | 'fridge' | 'washer';
+export type StateAccuracy = 'confirmed' | 'assumed' | 'unknown';
+export type ConnectionType = 'cloud' | 'local' | 'infrared' | 'demo';
+export type Availability = 'online' | 'offline' | 'not_connected';
+export type IntegrationId =
+  | 'demo' | 'lifesmart' | 'tcl' | 'xiaomi' | 'tuya' | 'solarcloud' | 'homeassistant';
+export type HomeMode = 'home' | 'away' | 'night';
+
+export interface Device {
+  id: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  deviceType: DeviceType;
+  roomId: string;
+  integrationId: IntegrationId;
+  /** Ecosystem this device will use once live integrations exist. */
+  plannedIntegrationId: IntegrationId;
+  capabilities: string[];
+  state: Record<string, unknown>;
+  availability: Availability;
+  lastSeen: string;
+  stateAccuracy: StateAccuracy;
+  connectionType: ConnectionType;
+  isDemo: boolean;
+}
+
+export interface Room { id: string; name: string }
+
+export interface EnergySnapshot {
+  generationKw: number;
+  consumptionKw: number;
+  importKw: number;
+  exportKw: number;
+  today: { generationKwh: number; consumptionKwh: number; importKwh: number; exportKwh: number };
+  month: { generationKwh: number; consumptionKwh: number; costThb: number };
+  hourly: { hour: number; generationKw: number | null; consumptionKw: number | null }[];
+  daily: { date: string; generationKwh: number; consumptionKwh: number }[];
+  /** Always null in v0.1: a battery is not confirmed for this home. */
+  battery: null;
+}
+
+export interface WeatherSnapshot {
+  current: { tempC: number; condition: string };
+  forecast: { date: string; tempMaxC: number; tempMinC: number; rainPct: number; condition: string }[];
+}
+
+export interface Automation {
+  id: string;
+  name: string;
+  trigger: string;
+  conditions: string[];
+  actions: string[];
+  schedule: string | null;
+  enabled: boolean;
+  history: { at: string; result: string }[];
+}
+
+export interface Notification {
+  id: string; at: string; level: 'info' | 'warning'; key: string; params?: I18nParams; read: boolean;
+}
+export interface HomeEvent { id: string; at: string; kind: string; key: string; params?: I18nParams }
+
+export interface IntegrationStatus {
+  id: IntegrationId; name: string; status: 'demo' | 'not_connected'; connectionType: ConnectionType;
+}
+
+export interface Snapshot {
+  appMode: 'demo';
+  liveAvailable: false;
+  serverTime: string;
+  homeMode: HomeMode;
+  rooms: Room[];
+  devices: Device[];
+  energy: EnergySnapshot;
+  weather: WeatherSnapshot;
+  automations: Automation[];
+  notifications: Notification[];
+  events: HomeEvent[];
+  integrations: IntegrationStatus[];
+}
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+export const commandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('power'), on: z.boolean() }),
+  z.object({ type: z.literal('brightness'), value: z.number().int().min(1).max(100) }),
+  z.object({ type: z.literal('target_temp'), value: z.number().int().min(16).max(30) }),
+  z.object({ type: z.literal('mode'), value: z.enum(['cool', 'dry', 'fan', 'auto', 'heat']) }),
+  z.object({ type: z.literal('fan'), value: z.enum(['auto', 'low', 'medium', 'high']) }),
+  z.object({ type: z.literal('swing'), on: z.boolean() }),
+  z.object({ type: z.literal('schedule'), enabled: z.boolean(), on: hhmm, off: hhmm }),
+  z.object({ type: z.literal('privacy'), on: z.boolean() }),
+  z.object({ type: z.literal('simulate_door'), open: z.boolean() }),
+  z.object({
+    type: z.literal('fridge_temp'),
+    fridge: z.number().int().min(1).max(8),
+    freezer: z.number().int().min(-24).max(-14),
+  }),
+  z.object({ type: z.literal('fridge_mode'), value: z.enum(['normal', 'eco', 'vacation']) }),
+  z.object({
+    type: z.literal('washer_start'),
+    program: z.enum(['cotton', 'quick', 'wash_dry']),
+  }),
+  z.object({ type: z.literal('washer_stop') }),
+  z.object({
+    type: z.literal('zone_run'),
+    zoneId: z.string().min(1).max(40),
+    minutes: z.number().int().min(1).max(60),
+  }),
+  z.object({ type: z.literal('zone_stop'), zoneId: z.string().min(1).max(40) }),
+  z.object({
+    type: z.literal('irrigation_schedule'),
+    enabled: z.boolean(),
+    time: hhmm,
+    minutes: z.number().int().min(1).max(60),
+  }),
+]);
+export type Command = z.infer<typeof commandSchema>;
+
+export const roomNameSchema = z.object({ name: z.string().trim().min(1).max(40) });
+export const deviceRoomSchema = z.object({ roomId: z.string().min(1).max(40) });
+export const homeModeSchema = z.object({ mode: z.enum(['home', 'away', 'night']) });
+export const quickActionSchema = z.enum(['lights_off', 'ac_off', 'home', 'away', 'night']);
+export const appModeSchema = z.object({ mode: z.enum(['demo', 'live']) });
+export const enabledSchema = z.object({ enabled: z.boolean() });
