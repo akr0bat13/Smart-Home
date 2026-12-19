@@ -20,9 +20,9 @@ describe('demo API', () => {
     expect((await post(app, '/api/devices/ac-daikin-24/commands', { type: 'power', on: true })).statusCode).toBe(409);
   });
 
-  it('keeps live mode unavailable', async () => {
+  it('keeps live mode unavailable (401 for visitors)', async () => {
     const { app } = await buildApp();
-    expect((await post(app, '/api/mode', { mode: 'live' })).statusCode).toBe(403);
+    expect((await post(app, '/api/mode', { mode: 'live' })).statusCode).toBe(401);
   });
 
   it('simulation: washer finishes, door automation turns ACs off', async () => {

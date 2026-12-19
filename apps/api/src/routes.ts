@@ -1,0 +1,132 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  acceptInviteSchema, appModeSchema, canControlDevice, canSeeDevice, can, commandSchema, deviceRoomSchema, effectivePermissions, enabledSchema,
+  homeModeSchema, inviteSchema, memberUpdateSchema, resetPasswordSchema, roomNameSchema, sirenSchema, type Permission,
+} from '@smart-home/shared';
+import { demoVisitor, filterSnapshot } from './access/filter.js';
+import { MemberService } from './auth/members.js';
+import { AuthError, AuthService, type Principal } from './auth/service.js';
+import type { HomeStore } from './store.js';
+
+export class HttpError extends Error {
+  constructor(public statusCode: number, message: string) { super(message); }
+}
+
+const idParam = z.object({ id: z.string().min(1).max(60) });
+const uuidParam = z.object({ id: z.string().uuid() });
+const quick = z.enum(['lights_off', 'ac_off']);
+
+export function registerRoutes(app: FastifyInstance, deps: { strict: boolean; store: HomeStore; auth: AuthService; members: MemberService }) {
+  const { store, auth, members } = deps;
+
+  /** Anonymous visitors act as owners of their own demo sandbox; signed-in users act with their real permissions. */
+  const who = (req: FastifyRequest): Principal => req.principal ?? demoVisitor;
+  const need = (req: FastifyRequest, permission: Permission) => {
+    const p = who(req);
+    if (!effectivePermissions(p).has(permission)) throw new AuthError('forbidden', `missing ${permission}`);
+    return p;
+  };
+  const realUser = (req: FastifyRequest) => {
+    if (!req.principal) throw new HttpError(401, 'unauthenticated');
+    return req.principal;
+  };
+  const view = (req: FastifyRequest) => filterSnapshot(store.snapshot(), who(req), !req.principal);
+  const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
+
+  app.get('/api/health', async () => ({ status: 'ok' }));
+  app.get('/api/meta', async () => ({ name: 'Smart Home', version: '0.2.0', liveAvailable: false }));
+  app.get('/api/snapshot', async (req) => view(req));
+
+  app.post('/api/mode', async (req, reply) => {
+    const { mode } = appModeSchema.parse(req.body);
+    if (mode === 'live') {
+      realUser(req);
+      return reply.code(403).send({ error: 'live_unavailable', message: 'Live mode is unavailable until an integration is connected and verified' });
+    }
+    return view(req);
+  });
+
+  // --- devices: visible and controllable only through the caller's permissions, rooms and device overrides
+  app.post('/api/devices/:id/commands', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const cmd = commandSchema.parse(req.body);
+    const p = who(req);
+    const device = store.deviceById(id);
+    if (!device || !canSeeDevice(p, device)) throw new HttpError(404, 'not_found');
+    if (!canControlDevice(p, device)) throw new AuthError('forbidden', 'cannot control this device');
+    return write(req, () => store.command(id, cmd));
+  });
+  app.patch('/api/devices/:id', async (req) => {
+    const p = need(req, 'devices.manage');
+    const { id } = idParam.parse(req.params);
+    const device = store.deviceById(id);
+    if (!device || !canSeeDevice(p, device)) throw new HttpError(404, 'not_found');
+    return write(req, () => store.moveDevice(id, deviceRoomSchema.parse(req.body).roomId));
+  });
+
+  app.post('/api/rooms', async (req) => { need(req, 'rooms.manage'); return write(req, () => store.addRoom(roomNameSchema.parse(req.body).name)); });
+  app.patch('/api/rooms/:id', async (req) => { need(req, 'rooms.manage'); return write(req, () => store.renameRoom(idParam.parse(req.params).id, roomNameSchema.parse(req.body).name)); });
+  app.delete('/api/rooms/:id', async (req) => { need(req, 'rooms.manage'); return write(req, () => store.deleteRoom(idParam.parse(req.params).id)); });
+
+  // --- comfort modes and quick actions: only act on devices the caller may control, never on security
+  app.post('/api/home/mode', async (req) => {
+    const p = need(req, 'automations.execute');
+    const { mode } = homeModeSchema.parse(req.body);
+    return write(req, () => store.setHomeMode(mode, (d) => canControlDevice(p, d)));
+  });
+  app.post('/api/quick-actions/:id/run', async (req) => {
+    const id = quick.parse((req.params as { id: string }).id);
+    const p = need(req, id === 'lights_off' ? 'lighting.control' : 'climate.control');
+    return write(req, () => store.quickAction(id, (d) => canControlDevice(p, d)));
+  });
+
+  // --- security system: separate permissions, nothing here is reachable from comfort scenarios
+  app.post('/api/security/arm', async (req) => { need(req, 'security.arm'); return write(req, () => store.setArmed(true)); });
+  app.post('/api/security/disarm', async (req) => { need(req, 'security.disarm'); return write(req, () => store.setArmed(false)); });
+  app.post('/api/security/siren', async (req) => { need(req, 'siren.control'); return write(req, () => store.setSiren(sirenSchema.parse(req.body).on)); });
+
+  app.patch('/api/automations/:id', async (req) => {
+    const p = need(req, 'automations.manage');
+    const a = store.automation(idParam.parse(req.params).id);
+    if (a.category === 'security' && !can(p, 'security.configure')) throw new AuthError('forbidden', 'missing security.configure');
+    return write(req, () => store.setAutomationEnabled(a.id, enabledSchema.parse(req.body).enabled));
+  });
+  app.post('/api/automations/:id/run', async (req) => {
+    const p = need(req, 'automations.execute');
+    const a = store.automation(idParam.parse(req.params).id);
+    if (a.category === 'security') need(req, 'security.arm');
+    return write(req, () => store.runAutomation(a.id, (d) => canControlDevice(p, d)));
+  });
+  app.post('/api/notifications/read', async (req) => write(req, () => store.markNotificationsRead()));
+  app.post('/api/demo/reset', async (req) => { need(req, 'settings.manage'); return write(req, () => store.reset()); });
+
+  // --- accounts
+  app.post('/api/auth/accept-invite', { config: { rateLimit: { max: deps.strict ? 10 : 1e6, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { token, password } = acceptInviteSchema.parse(req.body);
+    await members.acceptInvitation(token, password);
+    return reply.code(201).send({ ok: true });
+  });
+  app.post('/api/auth/reset-password', { config: { rateLimit: { max: deps.strict ? 10 : 1e6, timeWindow: '1 minute' } } }, async (req) => {
+    const { token, password } = resetPasswordSchema.parse(req.body);
+    await members.resetPassword(token, password);
+    return { ok: true };
+  });
+
+  app.get('/api/members', async (req) => members.list(realUser(req)));
+  app.get('/api/members/:id/sessions', async (req) => members.sessionsOf(realUser(req), uuidParam.parse(req.params).id));
+  app.patch('/api/members/:id', async (req) => {
+    await members.update(realUser(req), uuidParam.parse(req.params).id, memberUpdateSchema.parse(req.body));
+    return { ok: true };
+  });
+  app.post('/api/members/:id/block', async (req) => { await members.setBlocked(realUser(req), uuidParam.parse(req.params).id, true); return { ok: true }; });
+  app.post('/api/members/:id/unblock', async (req) => { await members.setBlocked(realUser(req), uuidParam.parse(req.params).id, false); return { ok: true }; });
+  app.delete('/api/members/:id', async (req) => { await members.revokeAccess(realUser(req), uuidParam.parse(req.params).id); return { ok: true }; });
+  app.post('/api/members/:id/reset-link', async (req) => members.createResetLink(realUser(req), uuidParam.parse(req.params).id));
+
+  app.get('/api/invitations', async (req) => members.listInvitations(realUser(req)));
+  app.post('/api/invitations', async (req) => members.invite(realUser(req), inviteSchema.parse(req.body)));
+  app.delete('/api/invitations/:id', async (req) => { await members.revokeInvitation(realUser(req), uuidParam.parse(req.params).id); return { ok: true }; });
+
+  void auth;
+}

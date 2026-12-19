@@ -122,4 +122,9 @@ export const rows: [string, string, string][] = [
   ['settings.liveRefused', 'Сервер отклонил переключение: Live недоступен.', 'Server refused: Live is unavailable.'],
   ['settings.reset', 'Сбросить демо-данные', 'Reset demo data'], ['settings.ecosystems', 'Экосистемы', 'Ecosystems'],
   ['settings.demoActive', 'Демо активно', 'Demo active'], ['settings.demoBuild', 'демо-сборка', 'demo build'],
+  // access and security
+  ['access.denied', 'У вашей учётной записи нет доступа к этому разделу.', 'Your account has no access to this section.'],
+  ['event.armed', 'Дом поставлен на охрану', 'Home armed'], ['event.disarmed', 'Дом снят с охраны', 'Home disarmed'],
+  ['event.sirenOn', 'Сирена включена', 'Siren on'], ['event.sirenOff', 'Сирена выключена', 'Siren off'],
+  ['auto.armAway', 'Охрана при уходе', 'Arm when leaving'], ['action.arm', 'поставить на охрану', 'arm the home'],
 ];

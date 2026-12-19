@@ -1,4 +1,8 @@
 import type { Command, Device, HomeMode, I18nParams, Snapshot } from '@smart-home/shared';
+
+/** Which devices the acting user may operate. System-initiated actions pass `everything`. */
+export type DevicePredicate = (d: Device) => boolean;
+export const everything: DevicePredicate = () => true;
 import { DemoAdapter } from './adapters/demo.js';
 import { AdapterRegistry } from './adapters/registry.js';
 import { AdapterError } from './adapters/types.js';
@@ -20,6 +24,7 @@ export class HomeStore {
     this.registry = new AdapterRegistry(new DemoAdapter((id) => this.device(id), () => this.s.devices));
   }
 
+  deviceById = (id: string) => this.s.devices.find((d) => d.id === id);
   private device = (id: string) => this.s.devices.find((d) => d.id === id);
   private id = (p: string) => `${p}${++this.seq}`;
 
@@ -28,16 +33,17 @@ export class HomeStore {
     this.s.events.unshift({ id: this.id('e'), at, kind, key, params });
     this.s.events.length = Math.min(this.s.events.length, 80);
     if (notify) {
-      this.s.notifications.unshift({ id: this.id('n'), at, level: notify, key, params, read: false });
+      this.s.notifications.unshift({ id: this.id('n'), kind, at, level: notify, key, params, read: false });
       this.s.notifications.length = Math.min(this.s.notifications.length, 40);
     }
   }
 
-  snapshot(): Snapshot {
+  /** Unfiltered state. Callers must pass it through filterSnapshot before it leaves the server. */
+  snapshot(): Omit<Snapshot, 'access'> {
     const now = this.clock();
     return {
       appMode: 'demo', liveAvailable: false, serverTime: now.toISOString(),
-      homeMode: this.s.homeMode, rooms: this.s.rooms, devices: this.s.devices,
+      homeMode: this.s.homeMode, security: this.s.security, rooms: this.s.rooms, devices: this.s.devices,
       energy: computeEnergy(this.s.devices, now), weather: computeWeather(now),
       automations: this.s.automations, notifications: this.s.notifications, events: this.s.events,
       integrations: [
@@ -60,26 +66,35 @@ export class HomeStore {
     if (res.event) this.log(res.event.kind, res.event.key, res.event.params);
   }
 
-  setHomeMode(mode: HomeMode) {
+  /** Comfort modes only: they act on lights and ACs the caller may control and never touch security. */
+  setHomeMode(mode: HomeMode, allow: DevicePredicate = everything) {
     this.s.homeMode = mode;
-    if (mode !== 'home') this.turnOffLights();
-    if (mode === 'away') this.turnOffAcs();
+    if (mode !== 'home') this.turnOffLights(allow);
+    if (mode === 'away') this.turnOffAcs(allow);
     this.log('mode', `event.mode.${mode}`);
   }
 
-  private turnOffLights() {
-    this.s.devices.filter((d) => d.deviceType === 'light' && d.state.on).forEach((d) => (d.state = { ...d.state, on: false }));
+  private turnOffLights(allow: DevicePredicate) {
+    this.s.devices.filter((d) => d.deviceType === 'light' && d.state.on && allow(d)).forEach((d) => (d.state = { ...d.state, on: false }));
   }
-  private turnOffAcs() {
-    const acs = this.s.devices.filter((d) => d.deviceType === 'ac' && d.availability === 'online' && d.state.on);
+  private turnOffAcs(allow: DevicePredicate) {
+    const acs = this.s.devices.filter((d) => d.deviceType === 'ac' && d.availability === 'online' && d.state.on && allow(d));
     acs.forEach((d) => (d.state = { ...d.state, on: false }));
     return acs.length;
   }
 
-  quickAction(id: 'lights_off' | 'ac_off' | HomeMode) {
-    if (id === 'lights_off') { this.turnOffLights(); this.log('device', 'event.lightsOff'); }
-    else if (id === 'ac_off') { this.turnOffAcs(); this.log('device', 'event.acOff'); }
-    else this.setHomeMode(id);
+  quickAction(id: 'lights_off' | 'ac_off', allow: DevicePredicate = everything) {
+    if (id === 'lights_off') { this.turnOffLights(allow); this.log('device', 'event.lightsOff'); }
+    else { this.turnOffAcs(allow); this.log('device', 'event.acOff'); }
+  }
+
+  setArmed(armed: boolean) {
+    this.s.security = { ...this.s.security, armed, siren: armed ? this.s.security.siren : false };
+    this.log('security', armed ? 'event.armed' : 'event.disarmed', undefined, 'warning');
+  }
+  setSiren(on: boolean) {
+    this.s.security = { ...this.s.security, siren: on };
+    this.log('security', on ? 'event.sirenOn' : 'event.sirenOff', undefined, 'warning');
   }
 
   addRoom(name: string) { this.s.rooms.push({ id: this.id('r'), name }); }
@@ -103,10 +118,16 @@ export class HomeStore {
     if (!a) throw new AdapterError('invalid_state', 'Unknown automation');
     a.enabled = enabled;
   }
-  runAutomation(id: string) {
+  automation(id: string) {
     const a = this.s.automations.find((x) => x.id === id);
-    if (!a || a.trigger !== 'trigger.manual') throw new AdapterError('unsupported', 'Only manual scenarios can be run');
-    this.setHomeMode(id as HomeMode);
+    if (!a) throw new AdapterError('invalid_state', 'Unknown automation');
+    return a;
+  }
+  runAutomation(id: string, allow: DevicePredicate = everything) {
+    const a = this.automation(id);
+    if (a.trigger !== 'trigger.manual') throw new AdapterError('unsupported', 'Only manual scenarios can be run');
+    if (a.category === 'security') this.setArmed(true);
+    else this.setHomeMode(id as HomeMode, allow);
     a.history.unshift({ at: this.clock().toISOString(), result: 'result.done' });
     a.history.length = Math.min(a.history.length, 10);
   }
@@ -133,7 +154,7 @@ export class HomeStore {
     }
 
     const door = this.s.devices.find((d) => d.id === 'door-front');
-    if (auto('doorAc')?.enabled && door?.state.open && this.turnOffAcs() > 0) {
+    if (auto('doorAc')?.enabled && door?.state.open && this.turnOffAcs(everything) > 0) {
       this.log('automation', 'event.doorAc', undefined, 'info');
       note('doorAc', 'result.acOff');
     }

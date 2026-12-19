@@ -45,8 +45,8 @@ export function Home() {
 
       <div className="stats-grid">
         <Link to="/climate" className="card tile"><Stat label={t('nav.climate')} value={temps.length ? fmtNum(temps.reduce((a, b) => a + b, 0) / temps.length) : '—'} unit="°" hint={t('home.acOn', { n: acOn })} /></Link>
-        <Link to="/energy" className="card tile"><Stat label={t('energy.generation')} value={fmtNum(energy.generationKw)} unit="kW" hint={t('energy.todayKwh', { n: fmtNum(energy.today.generationKwh) })} /></Link>
-        <Link to="/energy" className="card tile"><Stat label={t('energy.consumption')} value={fmtNum(energy.consumptionKw)} unit="kW" hint={energy.exportKw > 0 ? t('home.exporting', { n: fmtNum(energy.exportKw) }) : t('home.importing', { n: fmtNum(energy.importKw) })} /></Link>
+        {energy && <Link to="/energy" className="card tile"><Stat label={t('energy.generation')} value={fmtNum(energy.generationKw)} unit="kW" hint={t('energy.todayKwh', { n: fmtNum(energy.today.generationKwh) })} /></Link>}
+        {energy && <Link to="/energy" className="card tile"><Stat label={t('energy.consumption')} value={fmtNum(energy.consumptionKw)} unit="kW" hint={energy.exportKw > 0 ? t('home.exporting', { n: fmtNum(energy.exportKw) }) : t('home.importing', { n: fmtNum(energy.importKw) })} /></Link>}
         <Link to="/rooms" className="card tile"><Stat label={t('home.devicesOn')} value={running} hint={t('home.ofTotal', { n: devices.filter((d) => d.availability === 'online').length })} /></Link>
       </div>
 

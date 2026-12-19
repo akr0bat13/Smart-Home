@@ -22,7 +22,7 @@ export const authStatus: Record<AuthError['code'], number> = {
 
 export const publicUser = (p: Principal) => ({ id: p.userId, name: p.name, email: p.email, role: p.role, homeId: p.homeId });
 
-export const authPlugin = fp(async function authPlugin(app: FastifyInstance, opts: { auth: AuthService; allowedOrigins?: string[] }) {
+export const authPlugin = fp(async function authPlugin(app: FastifyInstance, opts: { auth: AuthService; strict: boolean; allowedOrigins?: string[] }) {
   const { auth } = opts;
   await app.register(cookie);
   app.decorateRequest('principal', null);
@@ -43,12 +43,12 @@ export const authPlugin = fp(async function authPlugin(app: FastifyInstance, opt
 
   app.get('/api/auth/session', async (req) => ({ authenticated: !!req.principal, user: req.principal ? publicUser(req.principal) : null }));
 
-  app.post('/api/auth/setup', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/auth/setup', { config: { rateLimit: { max: opts.strict ? 5 : 1e6, timeWindow: '1 minute' } } }, async (req, reply) => {
     await auth.setupOwner(setup.parse(req.body));
     return reply.code(201).send({ ok: true });
   });
 
-  app.post('/api/auth/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/api/auth/login', { config: { rateLimit: { max: opts.strict ? 10 : 1e6, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { email, password } = credentials.parse(req.body);
     const s = await auth.login(email, password, req.headers['user-agent']);
     reply.setCookie(COOKIE(), s.token, cookieOpts(s.expiresAt));

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtNum, fmtThb } from '../shared/lib/format';
-import { Card, PageHeader, Segmented, Stat } from '../shared/ui';
+import { Card, NoAccess, PageHeader, Segmented, Stat } from '../shared/ui';
 import { DailyChart, HourlyChart, PowerFlow } from '../widgets/charts';
 
 export function Energy() {
@@ -11,6 +11,7 @@ export function Energy() {
   const [range, setRange] = useState<'today' | 'month'>('today');
   if (!snapshot) return null;
   const e = snapshot.energy;
+  if (!e) return <NoAccess title={t('nav.energy')} />;
   return (
     <>
       <PageHeader title={t('nav.energy')} sub={t('energy.demoNote')} />

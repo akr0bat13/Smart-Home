@@ -18,9 +18,10 @@ export function Garden() {
   if (!snapshot || !device) return null;
   const ir = stateOf<IrrigationState>(device);
   const running = ir.zones.filter((z) => z.remainingSec > 0);
-  const rainSoon = snapshot.weather.forecast.slice(0, 2).some((d) => d.rainPct >= 60);
+  const weather = snapshot.weather;
+  const rainSoon = !!weather && weather.forecast.slice(0, 2).some((d) => d.rainPct >= 60);
   const history = snapshot.events.filter((e) => e.kind === 'irrigation').slice(0, 8);
-  const Now = wx[snapshot.weather.current.condition as keyof typeof wx] ?? Sun;
+  const Now = wx[(weather?.current.condition ?? 'sunny') as keyof typeof wx] ?? Sun;
 
   return (
     <>
@@ -63,10 +64,10 @@ export function Garden() {
           {rainSoon && <p className="note">{t('garden.rainHint')}</p>}
         </Card>
 
-        <Card title={t('garden.weather')}>
-          <div className="wx-now"><Now size={36} strokeWidth={1.5} /><strong className="big">{snapshot.weather.current.tempC}°</strong><span className="muted">{t(`wx.${snapshot.weather.current.condition}`)}</span></div>
+        {weather && <Card title={t('garden.weather')}>
+          <div className="wx-now"><Now size={36} strokeWidth={1.5} /><strong className="big">{weather.current.tempC}°</strong><span className="muted">{t(`wx.${weather.current.condition}`)}</span></div>
           <div className="wx-days">
-            {snapshot.weather.forecast.map((d) => {
+            {weather.forecast.map((d) => {
               const Icon = wx[d.condition as keyof typeof wx] ?? Sun;
               return (
                 <div key={d.date} className="wx-day">
@@ -78,7 +79,7 @@ export function Garden() {
               );
             })}
           </div>
-        </Card>
+        </Card>}
 
         <Card title={t('garden.history')}>
           {history.length === 0 ? <p className="muted">{t('events.empty')}</p> : (

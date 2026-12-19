@@ -22,7 +22,7 @@ export interface Principal {
 }
 
 export class AuthError extends Error {
-  constructor(public code: 'invalid_credentials' | 'locked' | 'weak_password' | 'setup_closed' | 'invalid_token' | 'forbidden', message = code) {
+  constructor(public code: 'invalid_credentials' | 'locked' | 'weak_password' | 'setup_closed' | 'invalid_token' | 'forbidden', message: string = code) {
     super(message);
   }
 }

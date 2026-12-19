@@ -58,12 +58,14 @@ export interface Automation {
   conditions: string[];
   actions: string[];
   schedule: string | null;
+  /** Comfort scenarios never touch the security system; security ones need security permissions. */
+  category: 'comfort' | 'security';
   enabled: boolean;
   history: { at: string; result: string }[];
 }
 
 export interface Notification {
-  id: string; at: string; level: 'info' | 'warning'; key: string; params?: I18nParams; read: boolean;
+  id: string; kind: string; at: string; level: 'info' | 'warning'; key: string; params?: I18nParams; read: boolean;
 }
 export interface HomeEvent { id: string; at: string; kind: string; key: string; params?: I18nParams }
 
@@ -71,15 +73,20 @@ export interface IntegrationStatus {
   id: IntegrationId; name: string; status: 'demo' | 'not_connected'; connectionType: ConnectionType;
 }
 
+export interface SecurityState { armed: boolean; siren: boolean }
+
+/** What the caller may see: fields are null or empty when the caller lacks the permission. */
 export interface Snapshot {
-  appMode: 'demo';
-  liveAvailable: false;
+  appMode: 'demo' | 'live';
+  liveAvailable: boolean;
   serverTime: string;
+  access: { role: string; permissions: string[]; isDemoVisitor: boolean };
   homeMode: HomeMode;
   rooms: Room[];
   devices: Device[];
-  energy: EnergySnapshot;
-  weather: WeatherSnapshot;
+  energy: EnergySnapshot | null;
+  weather: WeatherSnapshot | null;
+  security: SecurityState | null;
   automations: Automation[];
   notifications: Notification[];
   events: HomeEvent[];
@@ -129,4 +136,26 @@ export const deviceRoomSchema = z.object({ roomId: z.string().min(1).max(40) });
 export const homeModeSchema = z.object({ mode: z.enum(['home', 'away', 'night']) });
 export const quickActionSchema = z.enum(['lights_off', 'ac_off', 'home', 'away', 'night']);
 export const appModeSchema = z.object({ mode: z.enum(['demo', 'live']) });
+const roleAssignable = z.enum(['admin', 'family', 'guest', 'viewer']);
+const ids = z.array(z.string().min(1).max(60)).max(100);
+const accessFields = {
+  grants: z.array(z.string().max(60)).max(60),
+  denies: z.array(z.string().max(60)).max(60),
+  roomIds: ids.nullable(),
+  deviceAllow: ids,
+  deviceDeny: ids,
+  accessExpiresAt: z.string().datetime().nullable(),
+};
+export const inviteSchema = z.object({
+  email: z.string().email().max(200), name: z.string().trim().min(1).max(80), role: roleAssignable,
+  grants: accessFields.grants.default([]), denies: accessFields.denies.default([]), roomIds: accessFields.roomIds.default(null),
+  deviceAllow: accessFields.deviceAllow.default([]), deviceDeny: accessFields.deviceDeny.default([]), accessExpiresAt: accessFields.accessExpiresAt.default(null),
+});
+// No defaults here: an omitted field must stay untouched.
+export const memberUpdateSchema = z.object({ role: roleAssignable, ...accessFields }).partial().strict();
+export const acceptInviteSchema = z.object({ token: z.string().min(10).max(200), password: z.string().min(1).max(128) });
+export const resetPasswordSchema = z.object({ token: z.string().min(10).max(200), password: z.string().min(1).max(128) });
+export const sirenSchema = z.object({ on: z.boolean() });
 export const enabledSchema = z.object({ enabled: z.boolean() });
+
+export * from './access.js';

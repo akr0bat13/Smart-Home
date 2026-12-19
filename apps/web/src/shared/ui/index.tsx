@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useT } from '../i18n';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -77,3 +78,14 @@ export const Stat = ({ label, value, unit, hint }: { label: string; value: React
     {hint && <span className="stat-hint">{hint}</span>}
   </div>
 );
+
+/** Shown when the server withholds a section from this account. */
+export function NoAccess({ title }: { title: string }) {
+  const { t } = useT();
+  return (
+    <>
+      <PageHeader title={title} />
+      <Card><p className="muted">{t('access.denied')}</p></Card>
+    </>
+  );
+}

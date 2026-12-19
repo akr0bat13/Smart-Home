@@ -1,7 +1,8 @@
-import type { Automation, Device, HomeEvent, HomeMode, Notification, Room } from '@smart-home/shared';
+import type { Automation, Device, HomeEvent, HomeMode, Notification, Room, SecurityState } from '@smart-home/shared';
 
 export interface HomeState {
   homeMode: HomeMode;
+  security: SecurityState;
   rooms: Room[];
   devices: Device[];
   automations: Automation[];
@@ -84,11 +85,12 @@ export function createSeed(now: Date): HomeState {
     },
   ];
 
-  const auto = (id: string, trigger: string, conditions: string[], actions: string[], schedule: string | null, enabled: boolean): Automation =>
-    ({ id, name: `auto.${id}`, trigger, conditions, actions, schedule, enabled, history: [] });
+  const auto = (id: string, trigger: string, conditions: string[], actions: string[], schedule: string | null, enabled: boolean, category: Automation['category'] = 'comfort'): Automation =>
+    ({ id, name: `auto.${id}`, trigger, conditions, actions, schedule, category, enabled, history: [] });
 
   return {
     homeMode: 'home',
+    security: { armed: false, siren: false },
     rooms: ['living', 'bedroom', 'kitchen', 'laundry', 'garden'].map((id) => ({ id, name: `room.${id}` })),
     devices,
     automations: [
@@ -99,10 +101,11 @@ export function createSeed(now: Date): HomeState {
       auto('doorAc', 'trigger.doorOpen', ['cond.acOn'], ['action.acOff'], null, true),
       auto('solar', 'trigger.solarSurplus', ['cond.exportOver'], ['action.notifyWasher'], null, true),
       auto('washerDone', 'trigger.washerDone', [], ['action.notify'], null, true),
+      auto('armAway', 'trigger.manual', [], ['action.arm'], null, true, 'security'),
     ],
     notifications: [
-      { id: 'n1', at: ago(95), level: 'info', key: 'notif.irrigationDone', read: false },
-      { id: 'n2', at: ago(300), level: 'warning', key: 'notif.daikin24Offline', read: false },
+      { id: 'n1', kind: 'irrigation', at: ago(95), level: 'info', key: 'notif.irrigationDone', read: false },
+      { id: 'n2', kind: 'device', at: ago(300), level: 'warning', key: 'notif.daikin24Offline', read: false },
     ],
     events: [
       { id: 'e1', at: ago(95), kind: 'irrigation', key: 'event.irrigationDone' },
