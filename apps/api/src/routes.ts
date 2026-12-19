@@ -51,6 +51,8 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
     if (!req.principal) throw new HttpError(401, 'unauthenticated');
     return req.principal;
   };
+  /** Real accounts only: the anonymous demo visitor never reaches account-level data. */
+  const needUser = (req: FastifyRequest, permission: Permission) => { realUser(req); return need(req, permission); };
   const view = (req: FastifyRequest) => filterSnapshot(S(req).snapshot(), who(req), !req.principal);
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
 
@@ -134,7 +136,7 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
   });
 
   app.get('/api/audit', async (req) => {
-    const p = need(req, 'audit.view');
+    const p = needUser(req, 'audit.view');
     const q = z.object({
       limit: z.coerce.number().int().min(1).max(100).default(50),
       before: z.coerce.number().int().optional(),
@@ -154,13 +156,13 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
     userId: z.string().max(200).optional(), userToken: z.string().max(400).optional(), region: z.string().max(20).optional(),
   }).strict();
   app.get('/api/integrations', async (req) => {
-    const p = need(req, 'integrations.view');
+    const p = needUser(req, 'integrations.view');
     const rows = await db.query<{ id: string; status: string; has: boolean }>(
       'select id, status, credentials_enc is not null as has from integrations where home_id = $1', [p.homeId]);
     return { encryptionReady: !!vault, items: rows.map((r) => ({ id: r.id, status: r.status, hasCredentials: r.has })) };
   });
   app.put('/api/integrations/:id/credentials', async (req) => {
-    const p = need(req, 'integrations.manage');
+    const p = needUser(req, 'integrations.manage');
     const { id } = vendor.parse(req.params);
     const data = credentials.parse(req.body);
     if (!vault) throw new HttpError(503, 'encryption_not_configured');
@@ -172,7 +174,7 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
     return { ok: true };
   });
   app.delete('/api/integrations/:id/credentials', async (req) => {
-    const p = need(req, 'integrations.manage');
+    const p = needUser(req, 'integrations.manage');
     await db.query('delete from integrations where home_id = $1 and id = $2', [p.homeId, vendor.parse(req.params).id]);
     return { ok: true };
   });
