@@ -7,7 +7,7 @@ Secrets are created and pasted by the owner directly in Railway. Never send them
 2. Add `BOOTSTRAP_TOKEN` = a long random string (e.g. `openssl rand -base64 32`).
 3. Add `ENCRYPTION_KEY` = `openssl rand -base64 32` (exactly 32 bytes in base64). Encrypts vendor credentials stored in the DB.
 4. `DATABASE_URL` is already a reference to the Postgres service (private network `*.railway.internal`; no public port).
-5. Redeploy, open `<app url>/setup`, enter the token, name, email, password (12+ chars).
+5. Redeploy, open `<app url>/setup`, enter the token, name, email, password (8+ chars).
 6. **After the Owner exists `/setup` is permanently closed** (checked in the DB, not by the token). Then delete `BOOTSTRAP_TOKEN` in Railway.
 7. More users: Settings → Invitations (one-time link, 7 days). No public registration.
 

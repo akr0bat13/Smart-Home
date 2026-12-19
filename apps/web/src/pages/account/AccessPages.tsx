@@ -125,7 +125,7 @@ export function Profile() {
         <Card title={t('profile.password')}>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
             <label className="field"><span>{t('profile.oldPassword')}</span><input type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required /></label>
-            <label className="field"><span>{t('auth.newPassword')}</span><input type="password" autoComplete="new-password" minLength={12} value={newPw} onChange={(e) => setNewPw(e.target.value)} required /></label>
+            <label className="field"><span>{t('auth.newPassword')}</span><input type="password" autoComplete="new-password" minLength={8} value={newPw} onChange={(e) => setNewPw(e.target.value)} required /></label>
             {msg === 'ok' && <p className="muted" role="status">{t('profile.changed')}</p>}
             {msg === 'err' && <p className="note" role="alert">{t('profile.changeFailed')}</p>}
             <button className="btn">{t('profile.change')}</button>

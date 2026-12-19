@@ -70,7 +70,7 @@ export function Setup() {
         <Field label={t('auth.setupToken')} type="password" autoComplete="off" value={v.setupToken} onChange={set('setupToken')} required />
         <Field label={t('auth.name')} value={v.name} onChange={set('name')} required />
         <Field label={t('auth.email')} type="email" value={v.email} onChange={set('email')} required />
-        <Field label={t('auth.newPassword')} type="password" autoComplete="new-password" value={v.password} onChange={set('password')} minLength={12} required />
+        <Field label={t('auth.newPassword')} type="password" autoComplete="new-password" value={v.password} onChange={set('password')} minLength={8} required />
         <p className="muted">{t('auth.passwordRule')}</p>
         {f.error && <p className="note" role="alert">{f.error}</p>}
         <button className="btn" disabled={f.busy}>{t('auth.createOwner')}</button>
@@ -90,7 +90,7 @@ export function TokenPassword({ kind }: { kind: 'accept' | 'reset' }) {
   return (
     <AuthShell title={t(kind === 'accept' ? 'auth.accept' : 'auth.reset')} hint={t(kind === 'accept' ? 'auth.acceptHint' : 'auth.resetHint')}>
       <form onSubmit={f.submit} className="stack">
-        <Field label={t('auth.newPassword')} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={12} required />
+        <Field label={t('auth.newPassword')} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
         <p className="muted">{t('auth.passwordRule')}</p>
         {f.error && <p className="note" role="alert">{f.error}</p>}
         <button className="btn" disabled={f.busy || !token}>{t('auth.savePassword')}</button>

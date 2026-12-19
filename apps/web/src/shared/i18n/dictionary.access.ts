@@ -5,7 +5,7 @@ export const accessRows: [string, string, string][] = [
   ['auth.signOut', 'Выйти', 'Sign out'], ['auth.continueDemo', 'Продолжить в демо', 'Continue with the demo'],
   ['auth.setup', 'Первый запуск', 'First setup'], ['auth.setupHint', 'Создайте владельца дома. Нужен одноразовый код из настроек Railway.', 'Create the home owner. You need the one-time code from Railway settings.'],
   ['auth.setupToken', 'Код первого запуска', 'Setup code'], ['auth.name', 'Имя', 'Name'], ['auth.newPassword', 'Новый пароль', 'New password'],
-  ['auth.passwordRule', 'Не короче 12 символов. Лучше длинная фраза.', 'At least 12 characters. A long phrase works best.'],
+  ['auth.passwordRule', 'Не короче 8 символов. Лучше длинная фраза.', 'At least 8 characters. A long phrase works best.'],
   ['auth.createOwner', 'Создать владельца', 'Create owner'],
   ['auth.accept', 'Приглашение в дом', 'Home invitation'], ['auth.acceptHint', 'Придумайте пароль, чтобы завершить регистрацию.', 'Choose a password to finish.'],
   ['auth.reset', 'Восстановление доступа', 'Account recovery'], ['auth.resetHint', 'Задайте новый пароль. Все прежние сеансы будут завершены.', 'Set a new password. All old sessions will end.'],
