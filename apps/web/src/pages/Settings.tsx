@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import { api, ApiError } from '../shared/api/client';
+import { useHome } from '../shared/api/home';
+import { type Lang, useT } from '../shared/i18n';
+import { type Theme, useNotificationsEnabled, useTheme } from '../shared/lib/prefs';
+import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
+
+export function Settings() {
+  const { snapshot, act, stale } = useHome();
+  const { t, lang, setLang } = useT();
+  const [theme, setTheme] = useTheme();
+  const [notify, setNotify] = useNotificationsEnabled();
+  const [liveMsg, setLiveMsg] = useState(false);
+  if (!snapshot) return null;
+  const tryLive = () => api.requestLive().catch((e) => e instanceof ApiError && setLiveMsg(true));
+
+  return (
+    <>
+      <PageHeader title={t('nav.settings')} />
+      <div className="grid grid-2">
+        <Card title={t('settings.profile')}>
+          <dl className="kv"><dt>{t('settings.user')}</dt><dd>{t('settings.demoUser')}</dd><dt>{t('settings.home')}</dt><dd>{t('settings.homeName')}</dd></dl>
+        </Card>
+        <Card title={t('settings.region')}>
+          <dl className="kv"><dt>{t('settings.timezone')}</dt><dd>Asia/Bangkok (UTC+7)</dd><dt>{t('settings.currency')}</dt><dd>THB ฿</dd><dt>{t('settings.units')}</dt><dd>°C, kW, kWh</dd></dl>
+        </Card>
+        <Card title={t('settings.appearance')}>
+          <div className="ctl-row"><span className="ctl-label">{t('settings.language')}</span>
+            <Segmented<Lang> label={t('settings.language')} value={lang} onChange={setLang} options={[{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }]} /></div>
+          <div className="ctl-row"><span className="ctl-label">{t('settings.theme')}</span>
+            <Segmented<Theme> label={t('settings.theme')} value={theme} onChange={setTheme}
+              options={[{ value: 'system', label: t('theme.system') }, { value: 'light', label: t('theme.light') }, { value: 'dark', label: t('theme.dark') }]} /></div>
+          <div className="ctl-row"><span className="ctl-label">{t('settings.notifications')}</span>
+            <Toggle label={t('settings.notifications')} checked={notify} onChange={setNotify} /></div>
+        </Card>
+        <Card title={t('settings.mode')}>
+          <div className="ctl-row"><span className="ctl-label">{t('settings.dataMode')}</span>
+            <Segmented label={t('settings.dataMode')} value="demo" onChange={(m) => m === 'live' && void tryLive()}
+              options={[{ value: 'demo', label: 'Demo' }, { value: 'live', label: 'Live', disabled: true }]} /></div>
+          <p className="muted">{liveMsg ? t('settings.liveRefused') : t('settings.liveHint')}</p>
+          <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>
+        </Card>
+        <Card title={t('settings.ecosystems')} className="span-all">
+          <ul className="list">
+            {snapshot.integrations.map((i) => (
+              <li key={i.id} className="list-row"><strong>{i.name}</strong>
+                {i.status === 'demo' ? <Pill tone="good">{t('settings.demoActive')}</Pill> : <Pill tone="off">{t('state.notConnected')}</Pill>}</li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+      <p className="muted mt">Smart Home v0.1.0 · {t('settings.demoBuild')}</p>
+    </>
+  );
+}

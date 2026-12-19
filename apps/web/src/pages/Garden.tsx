@@ -1,0 +1,95 @@
+import { useState } from 'react';
+import { CloudRain, Sun, Cloud, CloudSun, CloudLightning, Play, Square } from 'lucide-react';
+import { type IrrigationState, ofType, stateOf } from '../entities/device/model';
+import { useDeviceCommand, useHome } from '../shared/api/home';
+import { useT } from '../shared/i18n';
+import { fmtStamp, fmtWeekday, mmss } from '../shared/lib/format';
+import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
+
+const wx = { sunny: Sun, partly: CloudSun, cloudy: Cloud, rain: CloudRain, storm: CloudLightning } as const;
+const DURATIONS = ['5', '10', '15', '20'] as const;
+
+export function Garden() {
+  const { snapshot, stale } = useHome();
+  const { t, lang } = useT();
+  const [minutes, setMinutes] = useState<(typeof DURATIONS)[number]>('10');
+  const device = snapshot && ofType(snapshot, 'irrigation')[0];
+  const send = useDeviceCommand(device ?? ({} as never));
+  if (!snapshot || !device) return null;
+  const ir = stateOf<IrrigationState>(device);
+  const running = ir.zones.filter((z) => z.remainingSec > 0);
+  const rainSoon = snapshot.weather.forecast.slice(0, 2).some((d) => d.rainPct >= 60);
+  const history = snapshot.events.filter((e) => e.kind === 'irrigation').slice(0, 8);
+  const Now = wx[snapshot.weather.current.condition as keyof typeof wx] ?? Sun;
+
+  return (
+    <>
+      <PageHeader title={t('nav.garden')} sub={t('garden.testConfig')} action={<Pill tone={running.length ? 'good' : 'neutral'}>{running.length ? t('garden.running') : t('state.idle')}</Pill>} />
+      <div className="grid grid-2">
+        <Card title={t('garden.zones')}>
+          <div className="ctl-row">
+            <span className="ctl-label">{t('garden.duration')}</span>
+            <Segmented label={t('garden.duration')} value={minutes} onChange={setMinutes}
+              options={DURATIONS.map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
+          </div>
+          <ul className="list">
+            {ir.zones.map((z) => (
+              <li key={z.id} className="list-row">
+                <div><strong>{t(z.name)}</strong>
+                  <p className="muted">{z.remainingSec > 0 ? `${t('garden.remaining')} ${mmss(z.remainingSec)}` : t('state.idle')}</p></div>
+                {z.remainingSec > 0
+                  ? <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => send({ type: 'zone_stop', zoneId: z.id })}><Square size={16} />{t('garden.stop')}</button>
+                  : <button type="button" className="btn" disabled={stale} onClick={() => send({ type: 'zone_run', zoneId: z.id, minutes: Number(minutes) })}><Play size={16} />{t('garden.run')}</button>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card title={t('garden.schedule')} action={
+          <Toggle label={t('garden.schedule')} checked={ir.schedule.enabled} disabled={stale}
+            onChange={(enabled) => send({ type: 'irrigation_schedule', enabled, time: ir.schedule.time, minutes: ir.schedule.minutes })} />}>
+          <div className="ctl-row">
+            <span className="ctl-label">{t('garden.startAt')}</span>
+            <input type="time" value={ir.schedule.time} disabled={stale} aria-label={t('garden.startAt')}
+              onChange={(e) => e.target.value && send({ type: 'irrigation_schedule', enabled: ir.schedule.enabled, time: e.target.value, minutes: ir.schedule.minutes })} />
+          </div>
+          <div className="ctl-row">
+            <span className="ctl-label">{t('garden.perZone')}</span>
+            <Segmented label={t('garden.perZone')} value={String(ir.schedule.minutes) as (typeof DURATIONS)[number]} disabled={stale}
+              options={DURATIONS.map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))}
+              onChange={(m) => send({ type: 'irrigation_schedule', enabled: ir.schedule.enabled, time: ir.schedule.time, minutes: Number(m) })} />
+          </div>
+          <p className="muted">{ir.schedule.enabled ? t('garden.next', { time: ir.schedule.time }) : t('garden.scheduleOff')}</p>
+          {rainSoon && <p className="note">{t('garden.rainHint')}</p>}
+        </Card>
+
+        <Card title={t('garden.weather')}>
+          <div className="wx-now"><Now size={36} strokeWidth={1.5} /><strong className="big">{snapshot.weather.current.tempC}°</strong><span className="muted">{t(`wx.${snapshot.weather.current.condition}`)}</span></div>
+          <div className="wx-days">
+            {snapshot.weather.forecast.map((d) => {
+              const Icon = wx[d.condition as keyof typeof wx] ?? Sun;
+              return (
+                <div key={d.date} className="wx-day">
+                  <span className="muted">{fmtWeekday(d.date, lang)}</span>
+                  <Icon size={22} strokeWidth={1.5} />
+                  <strong>{d.tempMaxC}°</strong>
+                  <small className="muted">{d.rainPct}%</small>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        <Card title={t('garden.history')}>
+          {history.length === 0 ? <p className="muted">{t('events.empty')}</p> : (
+            <ul className="list">
+              {history.map((e) => (
+                <li key={e.id} className="list-row"><span>{t(e.key, e.params)}</span><span className="muted">{fmtStamp(e.at, lang, snapshot.serverTime)}</span></li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
