@@ -62,3 +62,40 @@ it('irrigation: duration is capped, stop is confirmed only when Tuya and the val
   expect(sent).toEqual([[{ code: 'switch_1', value: false }]]);
   hub.stop();
 });
+
+function irrigationRig(engagesCountdown: boolean) {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const sent: { code: string; value: unknown }[][] = [];
+  const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const tuya = {
+    status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })),
+    send: async (c: { code: string; value: unknown }[]) => {
+      sent.push(c); for (const x of c) dp[x.code] = x.value;
+      if (dp.switch_1 === true && engagesCountdown) dp.countdown_left = dp.countdown_1;
+      hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]);
+    },
+  };
+  hub = new LiveHub({ states: async () => [valve('closed')], callService: async () => undefined } as never, { tuya });
+  hub.setEntities([valve('closed')]);
+  return { hub, sent, dp, device: () => hub.devices().find((d) => d.deviceType === 'irrigation')! };
+}
+
+it('irrigation start: writes duration then opens, confirmed only with the device countdown running', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).toBe('confirmed');
+  expect(r.sent).toEqual([[{ code: 'countdown_1', value: 2 }, { code: 'switch_1', value: true }]]);
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).rejects.toThrow(/closed|already/); // duplicate start refused
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 999 }, 4000)).rejects.toThrow(/1\.\./);
+  r.hub.stop();
+}, 15000);
+
+it('irrigation start: if the controller countdown does not start, the valve is closed again', async () => {
+  const r = irrigationRig(false);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 1500)).toBe('timeout');
+  expect(r.dp.switch_1).toBe(false);
+  r.hub.stop();
+}, 40000);

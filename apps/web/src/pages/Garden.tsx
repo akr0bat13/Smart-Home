@@ -23,6 +23,7 @@ function LiveGarden({ device }: { device: Device }) {
   const perms = snapshot?.access.permissions ?? [];
   const canStop = perms.includes('irrigation.stop');
   const canDuration = perms.includes('irrigation.configure') && (snapshot?.liveCommands ?? []).includes('irrigation.duration');
+  const canStart = perms.includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
   const [note, setNote] = useState('');
   const [mins, setMins] = useState('10');
   const send = async (cmd: object) => {
@@ -45,19 +46,20 @@ function LiveGarden({ device }: { device: Device }) {
             <dt>{t('live.updated')}</dt><dd>{at(device.lastSeen)}</dd>
           </dl>
           {canStop && open !== false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_stop' })}><Square size={16} />{t('garden.stop')}</button>}
-          {canDuration && (
+          {(canDuration || canStart) && (
             <div className="ctl-row"><span className="ctl-label">{t('garden.duration')}</span>
-              <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
-                options={['5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
+              <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); if (!canStart) void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
+                options={['1', '5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
             </div>
           )}
+          {canStart && open === false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')} · {mins} {t('unit.min')}</button>}
           {note && <p className="muted">{note}</p>}
-          <p className="note">{t('garden.startLocked')}</p>
+          {!canStart && <p className="note">{t('garden.startLocked')}</p>}
         </Card>
         {s.totalLiters != null && (
           <Card title={t('garden.water')}>
             <dl className="kv">
-              <dt>{t('garden.lastRun')}</dt><dd>{s.lastRunSec != null ? `${Math.round(s.lastRunSec / 60)} ${t('unit.min')} · ${l(s.lastRunLiters)}` : '—'}</dd>
+              <dt>{t('garden.lastRun')}</dt><dd>{s.lastRunSec != null ? `${s.lastRunSec >= 120 ? `${Math.round(s.lastRunSec / 60)} ${t('unit.min')}` : `${s.lastRunSec} ${t('unit.sec')}`} · ${l(s.lastRunLiters)}` : '—'}</dd>
               <dt>{t('garden.total')}</dt><dd>{l(s.totalLiters)}</dd>
             </dl>
           </Card>
