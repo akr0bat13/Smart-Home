@@ -1,0 +1,104 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import { LiveHub } from './hub.js';
+import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, nextRun, plannedOn } from './schedule.js';
+import type { WeatherNow } from './weather.js';
+
+const sch: Schedule = { id: 's', name: 'Утренний', start_time: '07:00', minutes: 15, days: [1, 3, 5], once_date: null, weather: true, enabled: true, enabled_at: null };
+const bkk = (iso: string) => Date.parse(`${iso}+07:00`);
+
+it('plans in Asia/Bangkok: Mon/Wed/Fri 07:00, next run skips other days', () => {
+  expect(plannedOn(sch, '2026-12-21')).toBe(bkk('2026-12-21T07:00:00')); // Monday
+  expect(plannedOn(sch, '2026-12-22')).toBeNull(); // Tuesday
+  expect(new Date(nextRun(sch, bkk('2026-12-21T07:00:01'))!).toISOString()).toBe('2026-12-22T00:00:00.000Z'.replace('22', '23')); // Wednesday 07:00 Bangkok = 00:00Z
+  expect(nextRun({ ...sch, enabled: false }, 0)).toBeNull();
+  expect(nextRun({ ...sch, days: [], once_date: '2026-12-25' }, bkk('2026-12-21T00:00:00'))).toBe(bkk('2026-12-25T07:00:00'));
+});
+
+const ok: Ctx = { s: sch, set: DEFAULT_SETTINGS, planned: bkk('2026-12-21T07:00:00'), now: bkk('2026-12-21T07:00:10'), ownerAuto: true, startEnabled: true, locked: false,
+  device: { online: true, valve: false, conflict: false }, weather: { fresh: true, hourly: [] }, past: { mm: 0, hours: 12 } };
+it('decide: owner switch, device, busy valve and weather each skip with their own reason', () => {
+  expect(decide(ok).result).toBe('start');
+  expect(decide({ ...ok, ownerAuto: false }).result).toBe('skipped_owner_off');
+  expect(decide({ ...ok, locked: true }).result).toBe('skipped_owner_off');
+  expect(decide({ ...ok, device: { online: false, valve: null, conflict: false } }).result).toBe('skipped_device_offline');
+  expect(decide({ ...ok, device: { online: true, valve: true, conflict: false } }).result).toBe('skipped_busy');
+  expect(decide({ ...ok, weather: null }).result).toBe('skipped_no_weather');
+  expect(decide({ ...ok, weather: null, s: { ...sch, weather: false } }).result).toBe('start'); // weather not required
+  expect(decide({ ...ok, past: { mm: 4, hours: 12 } }).result).toBe('skipped_recent_rain');
+  expect(decide({ ...ok, set: { ...DEFAULT_SETTINGS, past_enabled: false }, past: { mm: 4, hours: 12 } }).result).toBe('start');
+  const rain = { datetime: '2026-12-21T07:00:00+07:00', precipitation: 0.2, precipitation_probability: 80 };
+  expect(decide({ ...ok, weather: { fresh: true, hourly: [rain] } }).result).toBe('skipped_forecast');
+  expect(decide({ ...ok, s: { ...sch, minutes: 90 } }).result).toBe('error'); // over the max duration
+});
+
+const PW = 'correct horse battery staple';
+const H = { origin: 'https://app.test', host: 'app.test' };
+let ctx: Awaited<ReturnType<typeof buildApp>>;
+let homeId = '';
+const sent: { code: string; value: unknown }[][] = [];
+const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
+const valve = (s: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state: s, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+let hub: LiveHub;
+let clock = bkk('2026-12-21T07:00:10');
+const dry = [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 0, precipitation_probability: 5 }];
+let wx: WeatherNow = { available: true, current: { condition: 'sunny', temperature: 30, humidity: 70, windSpeed: 5, unit: '°C', windUnit: 'km/h' }, hourly: dry, daily: [] };
+const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clock).toISOString() }); // always fresh
+
+beforeAll(async () => {
+  process.env.NODE_ENV = 'production'; process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
+  hub = new LiveHub({ states: async () => [valve(dp.switch_1 ? 'open' : 'closed')], callService: async () => undefined } as never, {
+    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
+  });
+  hub.setEntities([valve('closed')]);
+  ctx = await buildApp({ relaxLimits: true, hub });
+  await ctx.app.inject({ method: 'POST', url: '/api/auth/setup', payload: { setupToken: 'bootstrap-token-for-tests', email: 'o@example.com', name: 'O', password: PW }, headers: H });
+  homeId = (await ctx.db.query<{ id: string }>('select id from homes limit 1'))[0]!.id;
+  for (const c of ['irrigation.start', 'irrigation.auto']) await ctx.db.query('insert into live_capabilities (home_id, capability, enabled) values ($1,$2,true)', [homeId, c]);
+  await hub.pollTuya();
+});
+afterAll(async () => { delete process.env.NODE_ENV; hub.stop(); await ctx.app.close(); });
+
+const addSchedule = (name: string) => ctx.db.query(`insert into irrigation_schedules (home_id, name, start_time, minutes, days, weather, enabled, enabled_at) values ($1,$2,'07:00',2,'{1}',true,true,'2026-12-20T00:00:00Z')`, [homeId, name]);
+const results = async () => (await ctx.db.query<{ result: string }>('select result from irrigation_schedule_runs order by created_at')).map((r) => r.result);
+const reset = async () => { sent.length = 0; dp.switch_1 = false; dp.countdown_left = 0; hub.setEntities([valve('closed')]); await ctx.db.query('delete from irrigation_schedule_runs'); await ctx.db.query('delete from irrigation_schedules'); };
+
+it('scheduler: starts once at the planned time, never twice, and never late', async () => {
+  await reset();
+  await addSchedule('A');
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  await s.tick(); await s.tick(); await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // repeated ticks and a "restarted" scheduler
+  expect(await results()).toEqual(['done']);
+  expect(sent).toEqual([[{ code: 'countdown_1', value: 2 }], [{ code: 'switch_1', value: true }]]); // duration first, then open: one cycle only
+
+  await reset(); await addSchedule('B'); // planned 07:00, backend only back at 07:10: reported as missed, not executed
+  clock = bkk('2026-12-21T07:10:00');
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['skipped_unavailable']);
+  expect(sent).toEqual([]);
+  clock = bkk('2026-12-21T07:00:10');
+}, 20000);
+
+it('scheduler: rain forecast and missing weather skip the run; rain during a scheduled cycle stops it', async () => {
+  await reset(); await addSchedule('C');
+  wx = { ...wx, hourly: [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 2, precipitation_probability: 90 }] };
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['skipped_forecast']);
+
+  await reset(); await addSchedule('D');
+  await new Scheduler(ctx.db, hub, async () => ({ available: false, hourly: [], daily: [] }), () => clock).tick();
+  expect(await results()).toEqual(['skipped_no_weather']);
+  expect(sent).toEqual([]);
+
+  await reset(); await addSchedule('E');
+  wx = { ...wx, hourly: dry };
+  await ctx.db.query(`insert into irrigation_automation_settings (home_id, rain_stop_enabled) values ($1, true)`, [homeId]);
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  await s.tick();
+  expect(await results()).toEqual(['done']);
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  clock += 60_000;
+  await s.tick();
+  expect(await results()).toEqual(['stopped_rain']);
+  expect(dp.switch_1).toBe(false);
+}, 30000);

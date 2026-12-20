@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   'energy.view': { group: 'energy' },
   'irrigation.view': { group: 'irrigation' }, 'irrigation.control': { group: 'irrigation' }, 'irrigation.configure': { group: 'irrigation' },
   'irrigation.start': { group: 'irrigation' }, 'irrigation.duration': { group: 'irrigation' }, 'irrigation.weather': { group: 'irrigation' }, 'irrigation.analytics': { group: 'irrigation' }, 'irrigation.stop': { group: 'irrigation' }, 'irrigation.schedule': { group: 'irrigation' },
+  'irrigation.schedule.view': { group: 'irrigation' }, 'irrigation.schedule.manage': { group: 'irrigation' }, 'irrigation.weather.view': { group: 'irrigation' }, 'irrigation.weather.manage': { group: 'irrigation' },
   'fridge.temperature': { group: 'appliances' }, 'fridge.mode': { group: 'appliances' },
   'washer.settings': { group: 'appliances' }, 'washer.stop': { group: 'appliances', sensitive: true }, 'washer.start': { group: 'appliances', sensitive: true }, 'washer.delay': { group: 'appliances', sensitive: true },
   'sensors.view': { group: 'security' },
@@ -41,11 +42,11 @@ export const ROLE_DEFAULTS: Record<Role, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: [
     ...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.configure',
-    'irrigation.start', 'irrigation.stop', 'irrigation.duration', 'irrigation.schedule', 'irrigation.weather', 'irrigation.analytics', 'fridge.temperature', 'fridge.mode', 'washer.settings', 'washer.stop',
+    'irrigation.start', 'irrigation.stop', 'irrigation.duration', 'irrigation.schedule', 'irrigation.weather', 'irrigation.analytics', 'irrigation.schedule.view', 'irrigation.schedule.manage', 'irrigation.weather.view', 'irrigation.weather.manage', 'fridge.temperature', 'fridge.mode', 'washer.settings', 'washer.stop',
     'automations.view', 'automations.execute', 'automations.manage', 'rooms.manage', 'devices.manage', 'settings.manage',
     'integrations.view', 'integrations.manage',
   ],
-  family: [...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.stop', 'fridge.temperature', 'fridge.mode', 'automations.view', 'automations.execute'],
+  family: [...viewAll, 'irrigation.schedule.view', 'irrigation.weather.view', 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.stop', 'fridge.temperature', 'fridge.mode', 'automations.view', 'automations.execute'],
   guest: ['lighting.view', 'lighting.control', 'climate.view', 'climate.control'],
   viewer: viewAll,
 };

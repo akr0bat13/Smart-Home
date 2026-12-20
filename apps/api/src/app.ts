@@ -18,6 +18,8 @@ import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { bangkokDay } from './live/consumption.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
+import { Scheduler } from './live/schedule.js';
+import { weatherSource } from './live/weather.js';
 import { registerAudit } from './audit.js';
 import { DemoSandboxes } from './sandboxes.js';
 
@@ -95,8 +97,12 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
   })().catch((e) => app.log.error(e));
   app.addHook('onClose', async () => hub.stop());
+  const weather = weatherSource(hub);
+  const scheduler = new Scheduler(db, hub, weather);
+  if (!opts.hub && hub.haClient) scheduler.start(); // production only; tests drive tick() directly
+  app.addHook('onClose', async () => scheduler.stop());
   registerAudit(app, db);
-  registerRoutes(app, { hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
+  registerRoutes(app, { weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });

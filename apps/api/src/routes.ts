@@ -14,6 +14,9 @@ import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
+import { registerScheduleRoutes } from './live/schedule-routes.js';
+import type { Scheduler } from './live/schedule.js';
+import { type WeatherNow, storeHours } from './live/weather.js';
 import { consumption } from './live/consumption.js';
 import { MAX_RUN_MIN, CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, permissionOf, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
@@ -29,7 +32,7 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService }) {
+export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: () => Promise<WeatherNow>; scheduler: Scheduler }) {
   const { db, sandboxes, auth, members, vault, hub } = deps;
   const DEMO_COOKIE = secure() ? '__Host-sh_demo' : 'sh_demo';
 
@@ -143,27 +146,16 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     return { variables: have, ok: false, tried };
   });
 
-  // Real weather for the home (Open-Meteo through Home Assistant). Forecasts are cached for 10 minutes; nothing is invented when unavailable.
-  let wxCache: { at: number; entity: string; hourly: unknown[]; daily: unknown[] } | null = null;
+  // Real weather for the home (Open-Meteo through Home Assistant); nothing is invented when unavailable.
   app.get('/api/live/weather', async (req) => {
-    const p = needUser(req, 'irrigation.view');
-    if (p.mode !== 'live') throw new HttpError(409, 'not_live');
-    await hub.refresh();
-    const e = hub.entityList.find((x) => x.entity_id.startsWith('weather.'));
-    if (!e || !hub.haClient) return { available: false };
-    if (!wxCache || wxCache.entity !== e.entity_id || Date.now() - wxCache.at > 600_000) {
-      try {
-        const get = async (type: 'hourly' | 'daily') => ((await hub.haClient!.callServiceResponse<Record<string, { forecast: unknown[] }>>('weather', 'get_forecasts', { entity_id: e.entity_id, type }))[e.entity_id]?.forecast ?? []);
-        wxCache = { at: Date.now(), entity: e.entity_id, hourly: (await get('hourly')).slice(0, 24), daily: (await get('daily')).slice(0, 5) };
-      } catch { wxCache = null; }
-    }
-    const a = e.attributes;
-    return {
-      available: true, updatedAt: e.last_updated, forecastAt: wxCache ? new Date(wxCache.at).toISOString() : null,
-      current: { condition: e.state, temperature: a.temperature ?? null, humidity: a.humidity ?? null, windSpeed: a.wind_speed ?? null, unit: a.temperature_unit ?? '°C', windUnit: a.wind_speed_unit ?? 'km/h' },
-      hourly: wxCache?.hourly ?? [], daily: wxCache?.daily ?? [],
-    };
+    needUser(req, 'irrigation.view');
+    if (realUser(req).mode !== 'live') throw new HttpError(409, 'not_live');
+    const w = await deps.weather();
+    const p = realUser(req);
+    if (w.available) void storeHours(db, p.homeId, w.hourly, w.current?.condition).catch(() => undefined);
+    return w;
   });
+  registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
   // Cycle history and consumption (real recorded cycles only).
   app.get('/api/live/irrigation/history', async (req) => {

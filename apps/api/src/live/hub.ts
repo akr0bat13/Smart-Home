@@ -62,7 +62,7 @@ export class LiveHub extends EventEmitter {
   /** The cycle in progress. startedAt/totalMin are known only when the start was observed; a cycle found already running has them null. */
   run: { startedAt: number | null; totalMin: number | null; waterStart: number | null } | null = null;
   /** Set by the command route when Smart Home starts a cycle; used to attribute the source only with proof. */
-  lastStart: { at: number; userId: string } | null = null;
+  lastStart: { at: number; userId: string | null } | null = null;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
   constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
@@ -199,7 +199,7 @@ export class LiveHub extends EventEmitter {
             startedAt: run.startedAt, endedAt, observation: full ? 'full' : 'partial',
             durationSec: typeof c.use_time_1 === 'number' && c.use_time_1 > 0 ? c.use_time_1 : full ? Math.round((endedAt - run.startedAt!) / 1000) : null,
             liters: delta ?? reported, litersQuality: delta !== null ? 'measured' : reported !== null ? 'reported' : 'unknown',
-            source: proven ? 'smart_home' : 'unknown', userId: proven?.userId ?? null,
+            source: proven ? (proven.userId ? 'smart_home' : 'schedule') : 'unknown', userId: proven?.userId ?? null,
           });
         }), 4000);
         t.unref?.();
