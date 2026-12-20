@@ -14,6 +14,7 @@ import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
+import { consumption } from './live/consumption.js';
 import { MAX_RUN_MIN, CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, permissionOf, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
@@ -172,6 +173,22 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       from irrigation_runs where home_id = $1 and ended_at > now() - interval '31 days' group by 1 order by 1`, [p.homeId]);
     const since = (await db.query<{ since: string | null }>(`select least((select collecting_since from irrigation_meta where home_id = $1), (select min(coalesce(started_at, ended_at)) from irrigation_runs where home_id = $1)) as since`, [p.homeId]))[0]?.since ?? null;
     return { runs, days, since };
+  });
+
+  // Water used per Bangkok day, from the counter readings (independent of how many cycles were observed).
+  app.get('/api/live/irrigation/consumption', async (req) => {
+    const p = needUser(req, 'irrigation.analytics');
+    const rows = await db.query<{ read_at: Date; total_l: number }>(`select read_at, total_l::float as total_l from irrigation_meter where home_id = $1 and read_at > now() - interval '45 days' order by read_at`, [p.homeId]);
+    return consumption(rows.map((r) => ({ at: new Date(r.read_at).getTime(), total: r.total_l })));
+  });
+
+  // Owner-only, read-only: is there Tuya log history to recover missed cycles from? Summary only (no ids, keys or raw payloads).
+  app.get('/api/integrations/tuya/history-probe', async (req) => {
+    needUser(req, 'integrations.manage');
+    const e = process.env;
+    if (!e.TUYA_ACCESS_ID || !e.TUYA_ACCESS_SECRET || !e.TUYA_DEVICE_ID) return { configured: false };
+    const client = new TuyaClient({ accessId: e.TUYA_ACCESS_ID, accessSecret: e.TUYA_ACCESS_SECRET, uid: e.TUYA_UID ?? '', baseUrl: e.TUYA_BASE_URL ?? TUYA_HOSTS[0]! });
+    return { configured: true, ...(await client.historyProbe(e.TUYA_DEVICE_ID)) };
   });
 
   app.get('/api/live/capabilities', async (req) => {

@@ -57,11 +57,7 @@ function HistoryCard({ data }: { data: Hist }) {
   const from = period === 'all' ? 0 : period === '1' ? bangkokMidnight : Date.now() - Number(period) * 864e5;
   const runs = data.runs.filter((r) => Date.parse(r.ended_at) >= from);
   const full = runs.filter((r) => r.observation !== 'partial');
-  const fullWater = full.filter((r) => r.liters != null);
   const confirmedSec = full.reduce((a, r) => a + (r.duration_sec ?? 0), 0);
-  const liters = fullWater.reduce((a, r) => a + Number(r.liters), 0);
-  const days = data.days.filter((d) => d.measured > 0 && Date.parse(d.day) >= from - 864e5);
-  const max = Math.max(1, ...days.map((d) => d.liters));
   const since = data.since ? new Date(data.since).toLocaleString(lang, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : null;
   return (
     <Card title={t('garden.runHistory')} className="span-all">
@@ -74,14 +70,7 @@ function HistoryCard({ data }: { data: Hist }) {
             <dt>{t('garden.cycles')}</dt><dd>{runs.length}</dd>
             <dt>{t('garden.fullCycles')}</dt><dd>{full.length}</dd>
             <dt>{t('garden.totalTime')}</dt><dd>{full.length ? dur(confirmedSec, t('unit.min'), t('unit.sec')) : '—'}</dd>
-            <dt>{t('garden.water')}</dt><dd>{fullWater.length ? `${liters.toFixed(1)} ${t('unit.l')}` : '—'}</dd>
-            <dt>{t('garden.avgCycle')}</dt><dd>{fullWater.length ? `${(liters / fullWater.length).toFixed(1)} ${t('unit.l')}` : '—'}</dd>
           </dl>
-          {days.length >= 2 && (
-            <div role="img" aria-label={t('garden.byDay')} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
-              {days.map((d) => <div key={d.day} title={`${d.day}: ${d.liters.toFixed(1)} ${t('unit.l')}`} style={{ flex: 1, height: `${Math.max(4, (d.liters / max) * 100)}%`, background: 'var(--accent, #5cc8a0)', borderRadius: 3 }} />)}
-            </div>
-          )}
           <ul className="list">
             {runs.slice(0, 10).map((r) => (
               <li key={r.ended_at} className="list-row"><div><strong>{new Date(r.ended_at).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}</strong>
@@ -90,6 +79,43 @@ function HistoryCard({ data }: { data: Hist }) {
           </ul>
         </>
       )}
+    </Card>
+  );
+}
+
+type Cons = Awaited<ReturnType<typeof api.irrigationConsumption>>;
+/** Water use from stored cumulative-counter readings (not from cycles). Unknown stays unknown, never 0. */
+function WaterUseCard({ data }: { data: Cons }) {
+  const { t, lang } = useT();
+  const [period, setPeriod] = useState<'1' | '2' | '7' | '30' | 'all'>('7');
+  const today = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  const shift = (n: number) => new Date(Date.parse(today) - n * 864e5).toISOString().slice(0, 10);
+  const lo = period === '1' ? today : period === '2' ? shift(1) : period === '7' ? shift(6) : period === '30' ? shift(29) : '';
+  const hi = period === '2' ? shift(1) : today;
+  const days = data.days.filter((d) => d.day >= lo && d.day <= hi);
+  const total = days.reduce((a, d) => a + d.liters, 0);
+  const incomplete = days.some((d) => !d.complete);
+  const from = days.find((d) => !d.complete)?.coveredFrom ?? data.firstAt;
+  const hm = from ? new Date(from).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : null;
+  const max = Math.max(1, ...days.map((d) => d.liters));
+  return (
+    <Card title={t('garden.waterUse')} className="span-all">
+      <div className="ctl-row"><span className="ctl-label">{t('garden.period')}</span>
+        <Segmented label={t('garden.period')} value={period} onChange={setPeriod} options={[{ value: '1', label: t('garden.today') }, { value: '2', label: t('garden.yesterday') }, { value: '7', label: t('garden.week') }, { value: '30', label: t('garden.month') }, { value: 'all', label: t('garden.allTime') }]} /></div>
+      {days.length === 0 ? <p className="muted">{t('garden.useNone')}</p> : (
+        <>
+          <p><strong style={{ fontSize: '1.6rem' }}>{total.toFixed(1)} {t('unit.l')}</strong>{total === 0 && !incomplete ? ` · ${t('garden.useZero')}` : ''}</p>
+          {incomplete && hm && <p className="muted">{t('garden.dataFrom')} {hm}</p>}
+          {days.length >= 2 && (
+            <div role="img" aria-label={t('garden.byDay')} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
+              {days.map((d) => <div key={d.day} title={`${d.day}: ${d.liters.toFixed(1)} ${t('unit.l')}${d.complete ? '' : ` · ${t('garden.partialDay')}`}`} style={{ flex: 1, height: `${Math.max(4, (d.liters / max) * 100)}%`, background: 'var(--accent)', opacity: d.complete ? 1 : 0.45, borderRadius: 3 }} />)}
+            </div>
+          )}
+        </>
+      )}
+      {data.unattributed > 0 && <p className="muted">{t('garden.unattributed')}: {data.unattributed.toFixed(1)} {t('unit.l')}</p>}
+      {data.resets > 0 && <p className="muted">{t('garden.resets')}: {data.resets}</p>}
+      {data.latest != null && <dl className="kv"><dt>{t('garden.counter')}</dt><dd>{data.latest.toFixed(1)} {t('unit.l')}</dd></dl>}
     </Card>
   );
 }
@@ -109,6 +135,7 @@ function LiveGarden({ device }: { device: Device }) {
   const canSmart = perms.includes('irrigation.schedule') && (snapshot?.liveCommands ?? []).includes('irrigation.smart');
   const canStart = perms.includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
   const hist = useQuery({ queryKey: ['irr-history'], queryFn: api.irrigationHistory, enabled: perms.includes('irrigation.analytics'), refetchInterval: open ? 20_000 : 120_000 });
+  const cons = useQuery({ queryKey: ['irr-consumption'], queryFn: api.irrigationConsumption, enabled: perms.includes('irrigation.analytics'), refetchInterval: open ? 20_000 : 120_000 });
   const [note, setNote] = useState('');
   const [choice, setChoice] = useState('2');
   const [custom, setCustom] = useState('');
@@ -179,6 +206,7 @@ function LiveGarden({ device }: { device: Device }) {
           </Card>
         )}
         <WeatherCard />
+        {cons.data && <WaterUseCard data={cons.data} />}
         {hist.data && <HistoryCard data={hist.data} />}
       </div>
     </>

@@ -82,6 +82,29 @@ export class TuyaClient {
   sendCommands = (id: string, commands: { code: string; value: unknown }[]) =>
     this.call<boolean>(`/v1.0/devices/${encodeURIComponent(id)}/commands`, true, { commands });
 
+  /** Summary of Tuya's device report logs: counts, time span, codes and a few sample points. No ids, keys or raw payloads. */
+  async historyProbe(deviceId: string, days = 7) {
+    const id = encodeURIComponent(deviceId), end = Date.now(), start = end - days * 864e5;
+    const paths = {
+      v1: `/v1.0/devices/${id}/logs?end_time=${end}&query_type=1&size=100&start_time=${start}&type=7`,
+      v2: `/v2.0/cloud/thing/${id}/report-logs?codes=switch_1,water_total,countdown_left&end_time=${end}&size=100&start_time=${start}`,
+    };
+    const out: Record<string, unknown> = {};
+    for (const [k, path] of Object.entries(paths)) {
+      try {
+        const r = await this.call<Record<string, unknown>>(path);
+        const rows = (['logs', 'list', 'report_logs', 'data'].map((f) => r?.[f]).find(Array.isArray) ?? []) as Record<string, unknown>[];
+        const pts = rows.map((x) => ({ code: String(x.code ?? x.dp_code ?? ''), value: x.value as unknown, t: Number(x.event_time ?? x.time ?? 0) })).filter((x) => x.t > 0);
+        out[k] = {
+          ok: true, resultKeys: Object.keys(r ?? {}), count: pts.length, hasMore: !!(r as { has_next?: boolean })?.has_next,
+          from: pts.length ? new Date(Math.min(...pts.map((p) => p.t))).toISOString() : null, to: pts.length ? new Date(Math.max(...pts.map((p) => p.t))).toISOString() : null,
+          codes: [...new Set(pts.map((p) => p.code))], sample: pts.slice(0, 6).map((p) => ({ ...p, t: new Date(p.t).toISOString() })),
+        };
+      } catch (e) { out[k] = { ok: false, error: e instanceof Error ? e.message : 'failed' }; }
+    }
+    return out;
+  }
+
   ping = async () => { await this.accessToken(); };
   async devices(): Promise<TuyaDevice[]> { return this.call<TuyaDevice[]>(`/v1.0/users/${encodeURIComponent(this.cfg.uid)}/devices`, true); }
 }

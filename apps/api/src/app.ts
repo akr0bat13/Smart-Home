@@ -15,6 +15,7 @@ import { MemberService } from './auth/members.js';
 import { HttpError, registerRoutes } from './routes.js';
 import { Vault } from './integrations/vault.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
+import { bangkokDay } from './live/consumption.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
 import { registerAudit } from './audit.js';
@@ -74,6 +75,17 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
       await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, liters_quality, observation, source, user_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing`,
         [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.litersQuality, r.observation, r.source, r.userId]);
       await db.query('delete from irrigation_active where home_id = $1', [id]);
+    })().catch((e) => app.log.error(e));
+  });
+  let lastMeter: { at: number; total: number; running: boolean } | null = null;
+  hub.on('meter', (m: { at: number; total: number; running: boolean }) => {
+    // store on change, on every start/stop transition, on a new Bangkok day, and at least every 6 h
+    const keep = !lastMeter || m.total !== lastMeter.total || m.running !== lastMeter.running || bangkokDay(m.at) !== bangkokDay(lastMeter.at) || m.at - lastMeter.at > 6 * 3_600_000;
+    if (!keep) return;
+    lastMeter = m;
+    void (async () => {
+      const id = await homeId();
+      if (id) await db.query('insert into irrigation_meter (home_id, read_at, total_l) values ($1,$2,$3) on conflict do nothing', [id, new Date(m.at).toISOString(), m.total]);
     })().catch((e) => app.log.error(e));
   });
   await (async () => { // a cycle that was running before a restart keeps its start and water counter

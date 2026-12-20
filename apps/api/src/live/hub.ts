@@ -144,6 +144,7 @@ export class LiveHub extends EventEmitter {
       this.tuyaError = null;
     } catch (e) { this.tuyaError = e instanceof Error ? e.message : 'failed'; this.tuya = null; }
     this.tuyaBusy = false;
+    if (typeof this.tuya?.water_total === 'number') this.emit('meter', { at: this.now(), total: this.tuya.water_total / 1000, running: !!this.run });
     this.evaluateRun();
     const active = this.tuya?.switch_1 === true || Number(this.tuya?.countdown_left) > 0;
     if (this.tuyaTimer) clearTimeout(this.tuyaTimer);
