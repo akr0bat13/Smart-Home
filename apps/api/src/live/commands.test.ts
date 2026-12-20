@@ -166,8 +166,8 @@ it('washer: start needs idle machine and closed door; settings only when idle; o
   await expect(runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '95' })).rejects.toThrow(/not available/);
   expect(await runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '60' })).toBe('confirmed');
   const run = washerRig('Running', 'Closed And Can Not Be Opened');
-  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_set', param: 'temperature', value: '30' })).rejects.toThrow(/idle/);
-  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/idle/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_set', param: 'temperature', value: '30' })).rejects.toThrow(/running/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/running/);
   await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'pause' })).rejects.toThrow(/unsupported|not available/);
   expect(open.calls.length + run.calls.length).toBe(1); // only the valid setting was sent
   const ok = washerRig('Standby', 'Closed And Can Be Opened');

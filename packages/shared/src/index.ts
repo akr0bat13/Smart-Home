@@ -181,3 +181,4 @@ export const sirenSchema = z.object({ on: z.boolean() });
 export const enabledSchema = z.object({ enabled: z.boolean() });
 
 export * from './access.js';
+export * from './washer.js';

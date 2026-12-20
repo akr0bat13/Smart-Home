@@ -235,3 +235,7 @@ progress { width: 100%; }
 
 .garden-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
 .garden-grid .span-all { grid-column: 1 / -1; }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field select, .field input { min-height: 40px; }
+.stack { display: grid; gap: 10px; margin-top: 12px; }

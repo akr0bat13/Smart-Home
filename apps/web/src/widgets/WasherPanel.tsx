@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { Pause, Play, Square } from 'lucide-react';
+import { type Device, type WasherReason, washerRules } from '@smart-home/shared';
+import { DeviceIcon } from '../entities/device/DeviceIcon';
+import { statusKey } from '../entities/device/model';
+import { useT } from '../shared/i18n';
+import { hoursMin } from '../shared/lib/format';
+import { Card, Pill, Toggle } from '../shared/ui';
+
+type Can = { program: string[] | null; temperature: string[] | null; spin: string[] | null; drying: string[] | null; delayRange: [number, number] | null; delayMin: number | null; start: boolean; pause: boolean; stop: boolean };
+type S = { statusRaw?: string | null; runStatus?: string | null; door?: string | null; fault?: string | null; remainingMin?: number | null; program?: string | null; temperature?: string | null; spin?: string | null; dryLevel?: string | null; can?: Can };
+
+/** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
+export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
+  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string;
+}) {
+  const { t, lang } = useT();
+  const s = d.state as S;
+  const dead = !!d.stale || d.availability !== 'online';
+  const can = s.can;
+  const R = washerRules({ ...s, can: can ?? null }, !dead, enabled, allowed);
+  const [delayOn, setDelayOn] = useState(false);
+  const why = (r: { ok: boolean; reason?: WasherReason }) => (r.ok || !r.reason ? null : t(`wl.why.${r.reason}`));
+  const phaseTone = R.phase === 'running' ? 'good' : R.phase === 'error' ? 'warn' : R.phase === 'offline' || R.phase === 'off' ? 'off' : 'neutral';
+  const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null | undefined, current?: string | null, unit = '') => options && (
+    <label className="field"><span className="muted">{label}</span>
+      <select value={current ?? ''} disabled={!R.settings.ok} onChange={(e) => void send(d, { type: 'washer_set', param, value: e.target.value })}>
+        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
+  const delayMin = can?.delayMin ?? 0;
+  const delayShown = delayOn || delayMin > 0;
+  const blockers = [R.settings, R.delay, R.start].map(why).filter((x): x is string => !!x);
+  const firstWhy = R.phase === 'off' ? t('wl.offHelp') : blockers[0];
+  return (
+    <Card>
+      <div className="ac-head">
+        <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
+        <div className="ac-title"><h2>{d.name}</h2><p className="muted">{d.model}</p></div>
+        <Pill tone={dead ? 'off' : 'good'}>{t(d.availability === 'online' ? 'st.online' : 'st.offline')}</Pill>
+      </div>
+      <div className="ac-readout">
+        <div><span className="muted">{t('wl.state')}</span><strong><Pill tone={phaseTone}>{R.phase === 'error' ? s.fault : t(`wl.phase.${R.phase}`)}</Pill></strong></div>
+        {(R.phase === 'running' || R.phase === 'paused' || R.phase === 'delayed') && <>
+          <div><span className="muted">{t('live.stage')}</span><strong>{t(statusKey(s.runStatus))}</strong></div>
+          <div><span className="muted">{t('live.washerLeft')}</span><strong>{s.remainingMin != null ? hoursMin(Number(s.remainingMin), lang) : '—'}</strong></div>
+        </>}
+      </div>
+
+      {R.settings.show && (
+        <div className="stack">
+          {sel('program', t('live.program'), can?.program, s.program)}
+          <div className="grid grid-2">
+            {sel('temperature', t('live.temp'), can?.temperature, s.temperature, ' °C')}
+            {sel('spin', t('live.spin'), can?.spin, s.spin)}
+          </div>
+          {sel('drying', t('washer.drying'), can?.drying, s.dryLevel)}
+        </div>
+      )}
+
+      {R.delay.show && (
+        <div className="stack">
+          <div className="ctl-row"><span className="ctl-label">{t('wl.delay')}</span>
+            <Toggle label={t('wl.delay')} checked={delayShown} disabled={!R.delay.ok}
+              onChange={(on) => { setDelayOn(on); if (!on && delayMin > 0) void send(d, { type: 'washer_delay', minutes: 0 }); }} /></div>
+          {delayShown && can?.delayRange && (
+            <label className="field"><span className="muted">{t('wl.delayMin')} ({can.delayRange[0]}–{can.delayRange[1]})</span>
+              <input type="number" min={can.delayRange[0]} max={can.delayRange[1]} defaultValue={delayMin || ''} disabled={!R.delay.ok}
+                onBlur={(e) => e.target.value !== '' && Number(e.target.value) !== delayMin && void send(d, { type: 'washer_delay', minutes: Number(e.target.value) })} /></label>
+          )}
+        </div>
+      )}
+
+      <div className="ctl-row">
+        {R.start.show && (R.phase === 'standby' || R.phase === 'off' || R.phase === 'done' || R.phase === 'unknown' || R.phase === 'error' || R.phase === 'offline') &&
+          <button type="button" className="btn btn-lg" disabled={!R.start.ok} onClick={() => void send(d, { type: 'washer_action', action: 'start' })}><Play size={16} />{t(delayShown && delayMin > 0 ? 'wl.startDelayed' : 'wl.start')}</button>}
+        {R.pause.show && R.phase === 'running' && <button type="button" className="btn btn-quiet" disabled={!R.pause.ok} onClick={() => void send(d, { type: 'washer_action', action: 'pause' })}><Pause size={16} />{t('wl.pause')}</button>}
+        {R.stop.show && (R.phase === 'running' || R.phase === 'paused' || R.phase === 'delayed') && <button type="button" className="btn btn-quiet" disabled={!R.stop.ok} onClick={() => void send(d, { type: 'washer_action', action: 'stop' })}><Square size={16} />{t(R.phase === 'delayed' ? 'wl.cancelDelay' : 'wl.stop')}</button>}
+      </div>
+      {firstWhy && <p className="note">{firstWhy}</p>}
+      {note && <p className="note">{note}</p>}
+      <p className="muted">{t('washer.door')}: {t(statusKey(s.door))} · {t('live.fault')}: {s.fault === 'No Faults' || !s.fault ? t('st.noFaults') : s.fault} · {t('live.updated')}: {updated}</p>
+    </Card>
+  );
+}
