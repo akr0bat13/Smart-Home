@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bot, Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, WashingMachine, Zap, WifiOff } from 'lucide-react';
 import { Appliances } from '../pages/Appliances';
 import { Automations } from '../pages/Automations';
@@ -20,7 +20,7 @@ import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtTime } from '../shared/lib/format';
-import { NoAccess } from '../shared/ui';
+import { NoAccess, PageBoundary } from '../shared/ui';
 
 /** A section shows in navigation only if the server sent at least one of its permissions. */
 const needs: Record<string, string[]> = {
@@ -75,7 +75,7 @@ export function App() {
           )}
         </div>
         <main>
-          <Routes>
+          <PageBoundary key={useLocation().pathname}><Routes>
             <Route path="/" element={<Home />} />
             <Route path="/rooms" element={<Rooms />} />
             <Route path="/rooms/:id" element={<RoomDetail />} />
@@ -99,7 +99,7 @@ export function App() {
             <Route path="/reset" element={<TokenPassword kind="reset" />} />
             <Route path="/more" element={<More />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </Routes></PageBoundary>
         </main>
       </div>
       <nav className="tabbar" aria-label={t('nav.main')}>

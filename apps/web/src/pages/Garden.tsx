@@ -95,7 +95,7 @@ function WaterUseCard({ data }: { data: Cons }) {
   const days = data.days.filter((d) => d.day >= lo && d.day <= hi);
   const total = days.reduce((a, d) => a + d.liters, 0);
   const incomplete = days.some((d) => !d.complete);
-  const from = days.find((d) => !d.complete)?.coveredFrom ?? data.firstAt;
+  const from = days.find((d) => !d.complete)?.coveredFrom ?? null;
   const hm = from ? new Date(from).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : null;
   const max = Math.max(1, ...days.map((d) => d.liters));
   return (
@@ -113,9 +113,9 @@ function WaterUseCard({ data }: { data: Cons }) {
           )}
         </>
       )}
-      {data.unattributed > 0 && <p className="muted">{t('garden.unattributed')}: {data.unattributed.toFixed(1)} {t('unit.l')}</p>}
+      {data.unattributed.length > 0 && <p className="muted">{t('garden.unattributed')}: {data.unattributed.reduce((a, u) => a + u.liters, 0).toFixed(1)} {t('unit.l')}</p>}
       {data.resets > 0 && <p className="muted">{t('garden.resets')}: {data.resets}</p>}
-      {data.latest != null && <dl className="kv"><dt>{t('garden.counter')}</dt><dd>{data.latest.toFixed(1)} {t('unit.l')}</dd></dl>}
+      {data.latest != null && <dl className="kv"><dt>{t('garden.counter')}</dt><dd>{data.latest.total.toFixed(1)} {t('unit.l')}</dd></dl>}
     </Card>
   );
 }

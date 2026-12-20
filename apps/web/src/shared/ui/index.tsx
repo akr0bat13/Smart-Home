@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Component, type ReactNode } from 'react';
 import { useT } from '../i18n';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
@@ -106,4 +106,13 @@ export function NoAccess({ title }: { title: string }) {
       <Card><p className="muted">{t('access.denied')}</p></Card>
     </>
   );
+}
+
+/** A crash in one page must not blank the whole app: show a message and let navigation recover (keyed by route). */
+export class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <div className="card" role="alert"><p>Ошибка отображения страницы. Обновите страницу. / Page failed to render. Reload.</p></div> : this.props.children;
+  }
 }
