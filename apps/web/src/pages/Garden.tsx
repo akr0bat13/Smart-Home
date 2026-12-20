@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Device } from '@smart-home/shared';
 import { CloudRain, Sun, Cloud, CloudSun, CloudLightning, Play, Square } from 'lucide-react';
 import { type IrrigationState, ofType, stateOf } from '../entities/device/model';
+import { api, ApiError } from '../shared/api/client';
 import { useDeviceCommand, useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp, fmtWeekday, mmss } from '../shared/lib/format';
@@ -18,6 +19,17 @@ function LiveGarden({ device }: { device: Device }) {
   const dead = !!device.stale || device.availability !== 'online';
   const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
   const open = s.zones[0]?.open;
+  const { snapshot } = useHome();
+  const perms = snapshot?.access.permissions ?? [];
+  const canStop = perms.includes('irrigation.stop');
+  const canDuration = perms.includes('irrigation.configure') && (snapshot?.liveCommands ?? []).includes('irrigation.duration');
+  const [note, setNote] = useState('');
+  const [mins, setMins] = useState('10');
+  const send = async (cmd: object) => {
+    setNote(t('live.pending'));
+    try { await api.liveCommand(device.id, cmd); setNote(t('live.confirmed')); }
+    catch (e) { setNote(t(e instanceof ApiError && e.status === 504 ? 'live.timeout' : e instanceof ApiError && e.status === 403 ? 'live.off' : 'live.failed')); }
+  };
   return (
     <>
       <PageHeader title={t('nav.garden')} action={<Pill tone={dead ? 'off' : open ? 'good' : 'neutral'}>{dead ? t('st.offline') : open ? t('garden.running') : t('state.idle')}</Pill>} />
@@ -32,6 +44,14 @@ function LiveGarden({ device }: { device: Device }) {
             {open && s.flowLpm != null && <><dt>{t('garden.flow')}</dt><dd>{s.flowLpm.toFixed(1)} {t('unit.lpm')}</dd></>}
             <dt>{t('live.updated')}</dt><dd>{at(device.lastSeen)}</dd>
           </dl>
+          {canStop && open !== false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_stop' })}><Square size={16} />{t('garden.stop')}</button>}
+          {canDuration && (
+            <div className="ctl-row"><span className="ctl-label">{t('garden.duration')}</span>
+              <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
+                options={['5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
+            </div>
+          )}
+          {note && <p className="muted">{note}</p>}
           <p className="note">{t('garden.startLocked')}</p>
         </Card>
         {s.totalLiters != null && (

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Device } from '@smart-home/shared';
+import type { Device, Permission } from '@smart-home/shared';
 import { AdapterError } from '../adapters/types.js';
 import { fridgeTargets } from '../integrations/homeassistant.js';
 import type { Db } from '../db/index.js';
@@ -14,15 +14,21 @@ import type { LiveHub } from './hub.js';
 export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
   z.object({ type: z.literal('fridge_mode'), value: z.enum(['Custom', 'Auto', 'Super Cool', 'Super Freeze']) }),
+  z.object({ type: z.literal('irrigation_duration'), minutes: z.number().int().min(1) }),
+  z.object({ type: z.literal('irrigation_stop') }),
 ]);
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode' };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_stop: null };
+/** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand) => CAP[c.type];
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.configure' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+/** Longest run the app will ever ask for; the controller's own limit is 240 min. */
+export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
 
 export async function enabledCapabilities(db: Db, homeId: string, lock = globalLock()): Promise<Capability[]> {
@@ -37,9 +43,24 @@ const inFlight = new Set<string>();
 export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveCommand, confirmMs = 10_000): Promise<CommandStatus> {
   const client = hub.haClient;
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
-  if (device.deviceType !== 'fridge') throw new AdapterError('unsupported', 'command not supported by this device');
-  if (device.availability !== 'online' || device.stale) throw new AdapterError('not_connected', 'device is offline');
+  const irrigation = cmd.type === 'irrigation_duration' || cmd.type === 'irrigation_stop';
+  if (device.deviceType !== (irrigation ? 'irrigation' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
+  if (device.availability !== 'online' || (device.stale && !irrigation)) throw new AdapterError('not_connected', 'device is offline');
   if (inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
+  if (irrigation) {
+    inFlight.add(device.id);
+    try {
+      if (!hub.canTuyaWrite) throw new AdapterError('unsupported', 'Tuya control is not configured');
+      if (cmd.type === 'irrigation_duration') {
+        if (cmd.minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
+        return (await hub.tuyaCommand([{ code: 'countdown_1', value: cmd.minutes }], (s) => s.countdown_1 === cmd.minutes, confirmMs)) ? 'confirmed' : 'timeout';
+      }
+      // Stop: the valve counts as closed only when Tuya reports switch_1 off AND the gateway shows the valve closed.
+      const off = await hub.tuyaCommand([{ code: 'switch_1', value: false }], (s) => s.switch_1 === false, confirmMs);
+      const closed = off && (await hub.waitFor(hub.entityList.find((e) => /^valve\./.test(e.entity_id) && e.entity_id.includes('sprinkler_controller'))?.entity_id ?? '', (e) => e.state === 'closed', confirmMs));
+      return closed ? 'confirmed' : 'timeout';
+    } finally { inFlight.delete(device.id); }
+  }
 
   const t = fridgeTargets(hub.entityList);
   inFlight.add(device.id);

@@ -55,7 +55,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     ? new TuyaClient({ accessId: tuyaEnv.TUYA_ACCESS_ID, accessSecret: tuyaEnv.TUYA_ACCESS_SECRET, uid: tuyaEnv.TUYA_UID ?? '', baseUrl: tuyaEnv.TUYA_BASE_URL ?? TUYA_HOSTS[0]! })
     : null;
   const hub = opts.hub ?? (process.env.HA_URL && process.env.HA_TOKEN
-    ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { tuya: tuya ? { status: () => tuya.deviceStatus(tuyaEnv.TUYA_DEVICE_ID!) } : undefined, wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
+    ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { tuya: tuya ? { status: () => tuya.deviceStatus(tuyaEnv.TUYA_DEVICE_ID!), send: (c) => tuya.sendCommands(tuyaEnv.TUYA_DEVICE_ID!, c) } : undefined, wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
     : new LiveHub(null));
   app.addHook('onClose', async () => hub.stop());
   registerAudit(app, db);

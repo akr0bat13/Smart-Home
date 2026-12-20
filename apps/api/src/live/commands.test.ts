@@ -41,3 +41,24 @@ it('confirms only when the device state changed, otherwise times out; one comman
   await expect(runLiveCommand(ignored.hub, ignored.device, { type: 'fridge_target', zone: 'fridge', value: 3 }, 700)).rejects.toThrow(/already running/);
   await expect(first).resolves.toBe('timeout');
 });
+
+it('irrigation: duration is capped, stop is confirmed only when Tuya and the valve both report closed', async () => {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const sent: unknown[] = [];
+  const dp: Record<string, unknown> = { switch_1: true, countdown_1: 12, countdown_left: 5 };
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const tuya = {
+    status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })),
+    send: async (c: { code: string; value: unknown }[]) => { sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1 === false) hub.setEntities([valve('closed')]); },
+  };
+  hub = new LiveHub({ states: async () => [valve('open')], callService: async () => undefined } as never, { tuya });
+  hub.setEntities([valve('open')]);
+  await hub.pollTuya();
+  const device = hub.devices().find((d) => d.deviceType === 'irrigation')!;
+  await expect(runLiveCommand(hub, device, { type: 'irrigation_duration', minutes: 999 })).rejects.toThrow(/1\.\./);
+  expect(sent).toEqual([]);
+  expect(await runLiveCommand(hub, device, { type: 'irrigation_stop' }, 4000)).toBe('confirmed');
+  expect(sent).toEqual([[{ code: 'switch_1', value: false }]]);
+  hub.stop();
+});

@@ -18,18 +18,20 @@ export class TuyaClient {
   private token: { value: string; expiresAt: number } | null = null;
   constructor(private cfg: TuyaConfig, private doFetch: typeof fetch = fetch, private now = () => Date.now()) {}
 
-  private sign(path: string, t: string, nonce: string, token = '') {
-    const stringToSign = `GET\n${EMPTY_SHA256}\n\n${path}`;
+  private sign(path: string, t: string, nonce: string, token = '', method = 'GET', body = '') {
+    const stringToSign = `${method}\n${body ? createHash('sha256').update(body).digest('hex') : EMPTY_SHA256}\n\n${path}`;
     return createHmac('sha256', this.cfg.accessSecret).update(this.cfg.accessId + token + t + nonce + stringToSign).digest('hex').toUpperCase();
   }
 
-  async call<T>(path: string, withToken = true): Promise<T> {
+  async call<T>(path: string, withToken = true, post?: unknown): Promise<T> {
     const t = String(this.now()), nonce = randomUUID();
     const token = withToken ? await this.accessToken() : '';
     let res: Response;
+    const payload = post === undefined ? '' : JSON.stringify(post);
     try {
       res = await this.doFetch(new URL(path, this.cfg.baseUrl), {
-        headers: { client_id: this.cfg.accessId, sign: this.sign(path, t, nonce, token), t, nonce, sign_method: 'HMAC-SHA256', ...(token ? { access_token: token } : {}) },
+        method: post === undefined ? 'GET' : 'POST', ...(payload ? { body: payload } : {}),
+        headers: { client_id: this.cfg.accessId, sign: this.sign(path, t, nonce, token, post === undefined ? 'GET' : 'POST', payload), t, nonce, sign_method: 'HMAC-SHA256', ...(payload ? { 'content-type': 'application/json' } : {}), ...(token ? { access_token: token } : {}) },
         signal: AbortSignal.timeout(10_000),
       });
     } catch {
@@ -72,6 +74,10 @@ export class TuyaClient {
   }
 
   deviceStatus = (id: string) => this.call<{ code: string; value: unknown }[]>(`/v1.0/devices/${encodeURIComponent(id)}/status`);
+
+  /** Writes data points. Callers must have checked permission, capability and limits first. */
+  sendCommands = (id: string, commands: { code: string; value: unknown }[]) =>
+    this.call<boolean>(`/v1.0/devices/${encodeURIComponent(id)}/commands`, true, { commands });
 
   ping = async () => { await this.accessToken(); };
   async devices(): Promise<TuyaDevice[]> { return this.call<TuyaDevice[]>(`/v1.0/users/${encodeURIComponent(this.cfg.uid)}/devices`, true); }

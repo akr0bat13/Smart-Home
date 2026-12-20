@@ -60,7 +60,7 @@ export class LiveHub extends EventEmitter {
   tuyaError: string | null = null;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
-  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
+  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
   get configured() { return !!this.client; }
   private now = () => (this.opts.now ?? Date.now)();
 
@@ -146,6 +146,23 @@ export class LiveHub extends EventEmitter {
     this.emitChanges(false);
   }
   poke() { void this.pollTuya(); }
+  get tuyaStatus() { return this.tuya; }
+  get canTuyaWrite() { return !!this.opts.tuya?.send; }
+
+  /** Sends data points, then re-reads the device until `ok` holds or `ms` pass. True only when the device itself reports the new state. */
+  async tuyaCommand(cmds: { code: string; value: unknown }[], ok: (s: Record<string, unknown>) => boolean, ms: number): Promise<boolean> {
+    const src = this.opts.tuya;
+    if (!src?.send) throw new Error('tuya write not configured');
+    await src.send(cmds);
+    const end = this.now() + ms;
+    while (this.now() < end) {
+      await new Promise((r) => setTimeout(r, 1500));
+      this.tuyaBusy = false;
+      await this.pollTuya();
+      if (this.tuya && ok(this.tuya)) return true;
+    }
+    return false;
+  }
 
   stop() { this.stopped = true; if (this.tuyaTimer) clearTimeout(this.tuyaTimer); if (this.timer) clearInterval(this.timer); this.ws?.close(); }
 
