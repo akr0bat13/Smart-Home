@@ -26,7 +26,7 @@ export function diffEvents(prev: Device, cur: Device): Omit<LiveEvent, 'id' | 'a
   return out;
 }
 
-const OURS = /_(rd01j2|f35th)_|sprinkler_controller/;
+const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\./;
 type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unknown; onmessage: unknown; onclose: unknown; onerror: unknown };
 
 /**
@@ -58,6 +58,10 @@ export class LiveHub extends EventEmitter {
   /** Optional Tuya OpenAPI feed for the irrigation controller: timer, schedule, weather delay, water use that HA does not expose. */
   private tuya: Record<string, unknown> | null = null;
   tuyaError: string | null = null;
+  /** The cycle in progress. startedAt/totalMin are known only when the start was observed; a cycle found already running has them null. */
+  run: { startedAt: number | null; totalMin: number | null } | null = null;
+  /** Set by the command route when Smart Home starts a cycle; used to attribute the source only with proof. */
+  lastStart: { at: number; userId: string } | null = null;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
   constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
@@ -135,8 +139,10 @@ export class LiveHub extends EventEmitter {
     if (!src || this.tuyaBusy || this.stopped) return;
     this.tuyaBusy = true;
     try {
+      const before = this.tuya;
       this.tuya = Object.fromEntries((await src.status()).map((x) => [x.code, x.value]));
       this.tuyaError = null;
+      this.trackRun(before, this.tuya);
     } catch (e) { this.tuyaError = e instanceof Error ? e.message : 'failed'; this.tuya = null; }
     this.tuyaBusy = false;
     const active = this.tuya?.switch_1 === true || Number(this.tuya?.countdown_left) > 0;
@@ -146,6 +152,28 @@ export class LiveHub extends EventEmitter {
     this.emitChanges(false);
   }
   poke() { void this.pollTuya(); }
+
+  private trackRun(before: Record<string, unknown> | null, now: Record<string, unknown>) {
+    const was = before?.switch_1, is = now.switch_1;
+    if (is === true && !this.run) {
+      const seen = was === false;
+      const left = Number(now.countdown_left);
+      this.run = { startedAt: seen ? this.now() : null, totalMin: seen && left > 0 ? left : null };
+    } else if (is === false && this.run) {
+      const run = this.run;
+      this.run = null;
+      const proven = run.startedAt !== null && this.lastStart && Math.abs(run.startedAt - this.lastStart.at) < 90_000 ? this.lastStart : null;
+      // use_time_1 / one_current are reported after the valve closes: read once more before recording.
+      const t = setTimeout(() => void this.pollTuya().then(() => {
+        const c = this.tuya ?? now;
+        this.emit('runEnd', {
+          startedAt: run.startedAt, endedAt: this.now(), durationSec: typeof c.use_time_1 === 'number' ? c.use_time_1 : null,
+          liters: typeof c.one_current === 'number' ? c.one_current / 1000 : null, source: proven ? 'smart_home' : 'unknown', userId: proven?.userId ?? null,
+        });
+      }), 4000);
+      t.unref?.();
+    }
+  }
   get tuyaStatus() { return this.tuya; }
   get canTuyaWrite() { return !!this.opts.tuya?.send; }
 
@@ -188,7 +216,7 @@ export class LiveHub extends EventEmitter {
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    return [mapFridge(all), mapWasher(all), mapIrrigation(all, this.tuya)].filter((d): d is Device => !!d)
+    return [mapFridge(all), mapWasher(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
   }
 

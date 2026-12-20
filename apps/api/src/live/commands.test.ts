@@ -99,3 +99,19 @@ it('irrigation start: if the controller countdown does not start, the valve is c
   expect(r.dp.switch_1).toBe(false);
   r.hub.stop();
 }, 40000);
+
+it('records a cycle when the valve closes; source is smart_home only if we started it, otherwise unknown', async () => {
+  const dp: Record<string, unknown> = { switch_1: false, countdown_left: 0 };
+  const hub = new LiveHub(null, { tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })) } });
+  const ended: { source: string; liters: number | null; durationSec: number | null }[] = [];
+  hub.on('runEnd', (r) => ended.push(r));
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: true, countdown_left: 8 });
+  await hub.pollTuya();
+  expect(hub.run?.totalMin).toBe(8);
+  Object.assign(dp, { switch_1: false, countdown_left: 0, use_time_1: 480, one_current: 40000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 4500));
+  expect(ended).toEqual([expect.objectContaining({ source: 'unknown', liters: 40, durationSec: 480 })]);
+  hub.stop();
+}, 10000);

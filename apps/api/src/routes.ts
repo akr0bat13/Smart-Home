@@ -117,6 +117,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     const { id } = z.object({ id: z.string().min(1).max(60) }).parse(req.params);
     const device = hub.devices().find((d) => d.id === id);
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
+    if (cmd.type === 'irrigation_start') hub.lastStart = { at: Date.now(), userId: p.userId };
     const status = await runLiveCommand(hub, device, cmd);
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
@@ -139,6 +140,15 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       return { variables: have, ok: true, host: new URL(host).host, tried, devices: list, probe };
     }
     return { variables: have, ok: false, tried };
+  });
+
+  // Cycle history and consumption (real recorded cycles only).
+  app.get('/api/live/irrigation/history', async (req) => {
+    const p = needUser(req, 'irrigation.analytics');
+    const runs = await db.query(`select started_at, ended_at, duration_sec, liters, source, user_id from irrigation_runs where home_id = $1 order by ended_at desc limit 100`, [p.homeId]);
+    const days = await db.query(`select to_char(ended_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day, count(*)::int as runs, coalesce(sum(liters), 0)::float as liters, coalesce(sum(duration_sec), 0)::int as seconds
+      from irrigation_runs where home_id = $1 and ended_at > now() - interval '31 days' group by 1 order by 1`, [p.homeId]);
+    return { runs, days };
   });
 
   app.get('/api/live/capabilities', async (req) => {

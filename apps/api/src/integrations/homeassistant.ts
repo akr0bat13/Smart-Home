@@ -137,6 +137,7 @@ export function tuyaState(t: Record<string, unknown>) {
     lastRunLiters: L(t.one_current),
     totalLiters: L(t.water_total),
     flowLpm: L(t.water_current),
+    run: (t.__run as { startedAt: number | null; totalMin: number | null } | null | undefined) ?? null,
   };
 }
 

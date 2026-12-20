@@ -57,6 +57,14 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   const hub = opts.hub ?? (process.env.HA_URL && process.env.HA_TOKEN
     ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { tuya: tuya ? { status: () => tuya.deviceStatus(tuyaEnv.TUYA_DEVICE_ID!), send: (c) => tuya.sendCommands(tuyaEnv.TUYA_DEVICE_ID!, c) } : undefined, wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
     : new LiveHub(null));
+  hub.on('runEnd', (r: { startedAt: number | null; endedAt: number; durationSec: number | null; liters: number | null; source: string; userId: string | null }) => {
+    void (async () => {
+      const home = (await db.query<{ id: string }>('select id from homes limit 1'))[0];
+      if (!home) return;
+      await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, source, user_id) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing`,
+        [home.id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.source, r.userId]);
+    })().catch((e) => app.log.error(e));
+  });
   app.addHook('onClose', async () => hub.stop());
   registerAudit(app, db);
   registerRoutes(app, { hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
