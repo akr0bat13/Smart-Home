@@ -11,7 +11,7 @@ import { newToken } from './auth/crypto.js';
 import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
-import { HaClient } from './integrations/homeassistant.js';
+import { HaClient, mapFridge, mapWasher } from './integrations/homeassistant.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
 import type { HomeStore } from './store.js';
@@ -202,6 +202,16 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
       await upsert(code === 'auth_failed' ? 'auth_required' : 'error', 0, e instanceof Error ? e.message : 'error');
       throw new HttpError(502, code);
     }
+  });
+  // Real appliances from the gateway for the "Техника" screen. Read-only; no demo data mixed in.
+  app.get('/api/live/appliances', async (req) => {
+    const p = needUser(req, 'appliances.view');
+    const url = process.env.HA_URL, token = process.env.HA_TOKEN;
+    if (!url || !token) throw new HttpError(503, 'ha_not_configured');
+    try {
+      const all = await new HaClient(url, token).states();
+      return { devices: [mapFridge(all), mapWasher(all)].filter((d) => d && canSeeDevice(p, d)), serverTime: new Date().toISOString() };
+    } catch (e) { throw new HttpError(502, e instanceof AdapterError ? e.code : 'upstream_error'); }
   });
   // Disconnect: forgets credentials and synced state of this vendor. Devices in the vendor app are untouched.
   app.delete('/api/integrations/:id/credentials', async (req) => {

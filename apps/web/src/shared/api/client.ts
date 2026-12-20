@@ -29,6 +29,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 }
 
 export const api = {
+  liveAppliances: () => request<{ devices: import('@smart-home/shared').Device[]; serverTime: string }>('/live/appliances'),
   snapshot: () => request<Snapshot>('/snapshot'),
   command: (id: string, cmd: Command) => request<Snapshot>(`/devices/${id}/commands`, 'POST', cmd),
   moveDevice: (id: string, roomId: string) => request<Snapshot>(`/devices/${id}`, 'PATCH', { roomId }),

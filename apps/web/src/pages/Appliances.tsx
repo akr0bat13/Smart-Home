@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../shared/api/client';
+import { useSession } from '../shared/api/session';
 import { Play, Square } from 'lucide-react';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type FridgeState, type WasherState, ofType, stateOf } from '../entities/device/model';
@@ -10,7 +13,41 @@ import { Card, PageHeader, Pill, Progress, Segmented, Stepper } from '../shared/
 const PROGRAMS = ['cotton', 'quick', 'wash_dry'] as const;
 const FRIDGE_MODES = ['normal', 'eco', 'vacation'] as const;
 
+/** Real devices through the gateway. Read-only: no controls, no demo values. */
+function LiveAppliances() {
+  const { t, lang } = useT();
+  const q = useQuery({ queryKey: ['live-appliances'], queryFn: api.liveAppliances, refetchInterval: 30_000, retry: false });
+  const at = q.data && new Date(q.data.serverTime).toLocaleTimeString(lang);
+  return (
+    <>
+      <PageHeader title={t('live.title')} />
+      {q.isError && <p className="note">{t('live.unavailable')}{q.data ? ` · ${t('live.updated')} ${at}` : ''}</p>}
+      <div className="grid grid-2">
+        {q.data?.devices.map((d) => {
+          const s = d.state as Record<string, string | number | null>;
+          const row = (k: string, v: unknown) => <div key={k}><span className="muted">{t(k)}</span><strong>{(v as string | number | null) ?? '—'}</strong></div>;
+          return (
+            <Card key={d.id}>
+              <div className="ac-head">
+                <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
+                <div className="ac-title"><h2>{d.name}</h2><p className="muted">{t('live.updated')} {at}</p></div>
+                <Pill tone={d.availability === 'online' ? 'good' : 'off'}>{d.availability}</Pill>
+              </div>
+              <div className="ac-readout">
+                {d.deviceType === 'fridge'
+                  ? [row('live.fridge', s.fridgeTemp != null ? `${s.fridgeTemp} °C` : null), row('live.freezer', s.freezerTemp != null ? `${s.freezerTemp} °C` : null), row('live.door', s.doorStatusRaw)]
+                  : [row('live.washerStatus', s.status), row('live.washerDoor', s.door), row('live.washerLeft', s.remainingMin)]}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 export function Appliances() {
+  const { user } = useSession();
   const { snapshot, stale } = useHome();
   const { t, lang } = useT();
   const [program, setProgram] = useState<(typeof PROGRAMS)[number]>('cotton');
@@ -24,7 +61,8 @@ export function Appliances() {
 
   return (
     <>
-      <PageHeader title={t('nav.appliances')} />
+      {user && <LiveAppliances />}
+      <PageHeader title={user ? `${t('nav.appliances')} · ${t('live.demoTitle')}` : t('nav.appliances')} />
       <div className="grid grid-2">
         <Card>
           <div className="ac-head">
