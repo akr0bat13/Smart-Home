@@ -67,17 +67,18 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
       [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, r.waterStart, r.totalMin, r.userId]);
     })().catch((e) => app.log.error(e));
   });
-  hub.on('runEnd', (r: { startedAt: number | null; endedAt: number; durationSec: number | null; liters: number | null; litersQuality: string; source: string; userId: string | null }) => {
+  hub.on('runEnd', (r: { startedAt: number | null; endedAt: number; durationSec: number | null; liters: number | null; litersQuality: string; observation: string; source: string; userId: string | null }) => {
     void (async () => {
       const id = await homeId();
       if (!id) return;
-      await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, liters_quality, source, user_id) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`,
-        [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.litersQuality, r.source, r.userId]);
+      await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, liters_quality, observation, source, user_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing`,
+        [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.litersQuality, r.observation, r.source, r.userId]);
       await db.query('delete from irrigation_active where home_id = $1', [id]);
     })().catch((e) => app.log.error(e));
   });
   await (async () => { // a cycle that was running before a restart keeps its start and water counter
     const id = await homeId();
+    if (id && tuya) await db.query('insert into irrigation_meta (home_id) values ($1) on conflict do nothing', [id]);
     const row = id ? (await db.query<{ started_at: Date | null; water_total_start: string | null; total_min: number | null }>('select started_at, water_total_start, total_min from irrigation_active where home_id = $1', [id]))[0] : undefined;
     if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
   })().catch((e) => app.log.error(e));

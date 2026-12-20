@@ -174,3 +174,26 @@ it('washer: start needs idle machine and closed door; settings only when idle; o
   expect(await runLiveCommand(ok.hub, ok.device(), { type: 'washer_action', action: 'start' }, 3000)).toBe('confirmed');
   await expect(runLiveCommand(ok.hub, ok.device(), { type: 'washer_delay', minutes: 5000 })).rejects.toThrow(/0\.\.2880/);
 }, 20000);
+
+it('cycles from any source are recorded from the valve: full when the opening was seen, partial when found open', async () => {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const ended: { observation: string; startedAt: number | null; durationSec: number | null }[] = [];
+  const hub = new LiveHub(null);
+  hub.on('runEnd', (r) => ended.push(r));
+  hub.setEntities([valve('closed')]);
+  hub.setEntities([valve('open')]); // started by the Tuya app / schedule / HA: no command from us
+  expect(hub.run?.startedAt).not.toBeNull();
+  hub.setEntities([valve('closed')]);
+  await new Promise((r) => setTimeout(r, 13000));
+  expect(ended[0]).toMatchObject({ observation: 'full' });
+  expect(ended[0]!.durationSec).toBeGreaterThanOrEqual(0);
+
+  const found = new LiveHub(null);
+  found.on('runEnd', (r) => ended.push(r));
+  found.setEntities([valve('open')]); // already open when first seen
+  expect(found.run?.startedAt).toBeNull();
+  found.setEntities([valve('closed')]);
+  await new Promise((r) => setTimeout(r, 13000));
+  expect(ended[1]).toMatchObject({ observation: 'partial', startedAt: null, durationSec: null }); // our clock is never used as the duration
+  hub.stop(); found.stop();
+}, 40000);

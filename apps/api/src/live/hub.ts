@@ -26,6 +26,7 @@ export function diffEvents(prev: Device, cur: Device): Omit<LiveEvent, 'id' | 'a
   return out;
 }
 
+const OFFLINE_STATES = new Set(['unavailable', 'unknown']);
 const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\./;
 type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unknown; onmessage: unknown; onclose: unknown; onerror: unknown };
 
@@ -139,12 +140,11 @@ export class LiveHub extends EventEmitter {
     if (!src || this.tuyaBusy || this.stopped) return;
     this.tuyaBusy = true;
     try {
-      const before = this.tuya;
       this.tuya = Object.fromEntries((await src.status()).map((x) => [x.code, x.value]));
       this.tuyaError = null;
-      this.trackRun(before, this.tuya);
     } catch (e) { this.tuyaError = e instanceof Error ? e.message : 'failed'; this.tuya = null; }
     this.tuyaBusy = false;
+    this.evaluateRun();
     const active = this.tuya?.switch_1 === true || Number(this.tuya?.countdown_left) > 0;
     if (this.tuyaTimer) clearTimeout(this.tuyaTimer);
     this.tuyaTimer = setTimeout(() => void this.pollTuya(), active ? 15_000 : 600_000);
@@ -156,15 +156,28 @@ export class LiveHub extends EventEmitter {
   /** Restores a cycle that was running when the backend stopped (from irrigation_active). */
   restoreRun(r: { startedAt: number | null; waterStart: number | null; totalMin: number | null }) { if (!this.run) this.run = { ...r }; }
 
-  private trackRun(before: Record<string, unknown> | null, now: Record<string, unknown>) {
-    const was = before?.switch_1, is = now.switch_1;
-    const total = typeof now.water_total === 'number' ? now.water_total / 1000 : null;
-    if (is === true && !this.run) {
-      const seen = was === false;
+  private lastOpen: boolean | null = null;
+
+  /**
+   * One cycle tracker for every source of watering (Smart Home, Tuya app, HA, native schedule, hand). The valve is open when either the gateway
+   * or the controller says so; a cycle ends only when neither does, after the controller has been re-read. A start is "full" only if the
+   * closed -> open transition was seen here; a valve found already open is "partial".
+   */
+  evaluateRun() {
+    const valve = this.entityList.find((e) => /^valve\./.test(e.entity_id) && e.entity_id.includes('sprinkler_controller'));
+    const ha = !valve || OFFLINE_STATES.has(valve.state) ? null : valve.state === 'open' || valve.state === 'on';
+    const tu = typeof this.tuya?.switch_1 === 'boolean' ? this.tuya.switch_1 : null;
+    const open = ha === true || tu === true ? true : ha === false || tu === false ? false : null;
+    if (open === null) return;
+    const seen = this.lastOpen === false;
+    this.lastOpen = open;
+    const now = this.tuya ?? {};
+    if (open && !this.run) {
       const left = Number(now.countdown_left);
-      this.run = { startedAt: seen ? this.now() : null, totalMin: seen && left > 0 ? left : null, waterStart: seen ? total : null };
+      this.run = { startedAt: seen ? this.now() : null, totalMin: seen && left > 0 ? left : null, waterStart: seen && typeof now.water_total === 'number' ? now.water_total / 1000 : null };
       this.emit('runStart', { ...this.run, userId: this.lastStart && seen && Math.abs(this.now() - this.lastStart.at) < 90_000 ? this.lastStart.userId : null });
-    } else if (is === false && this.run) {
+      this.poke();
+    } else if (!open && this.run) {
       const run = this.run;
       this.run = null;
       const proven = run.startedAt !== null && this.lastStart && Math.abs(run.startedAt - this.lastStart.at) < 90_000 ? this.lastStart : null;
@@ -176,11 +189,14 @@ export class LiveHub extends EventEmitter {
           const stable = c.water_total === prev;
           prev = c.water_total;
           if (tries < 3 && !(tries >= 2 && stable)) return finish(tries + 1);
+          const full = run.startedAt !== null;
           const end = typeof c.water_total === 'number' ? c.water_total / 1000 : null;
           const delta = end !== null && run.waterStart !== null && end >= run.waterStart ? Math.round((end - run.waterStart) * 1000) / 1000 : null; // end < start = counter reset
           const reported = typeof c.one_current === 'number' && c.one_current > 0 ? c.one_current / 1000 : null;
+          const endedAt = this.now();
           this.emit('runEnd', {
-            startedAt: run.startedAt, endedAt: this.now(), durationSec: typeof c.use_time_1 === 'number' ? c.use_time_1 : null,
+            startedAt: run.startedAt, endedAt, observation: full ? 'full' : 'partial',
+            durationSec: typeof c.use_time_1 === 'number' && c.use_time_1 > 0 ? c.use_time_1 : full ? Math.round((endedAt - run.startedAt!) / 1000) : null,
             liters: delta ?? reported, litersQuality: delta !== null ? 'measured' : reported !== null ? 'reported' : 'unknown',
             source: proven ? 'smart_home' : 'unknown', userId: proven?.userId ?? null,
           });
@@ -252,6 +268,7 @@ export class LiveHub extends EventEmitter {
       }
       return !same;
     });
+    this.evaluateRun();
     if (changed.length || all) this.emit('change', changed, this.meta());
   }
 }

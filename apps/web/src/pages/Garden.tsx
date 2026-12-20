@@ -15,40 +15,45 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 /** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
 const dur = (sec: number | null, unit: string, secUnit: string) => (sec == null ? '—' : sec < 120 ? `${sec} ${secUnit}` : `${Math.round(sec / 60)} ${unit}`);
 
-type Hist = Awaited<ReturnType<typeof api.irrigationHistory>>;
 const PRESETS = ['2', '5', '10', '15', '30', '60'];
-
+type Hist = Awaited<ReturnType<typeof api.irrigationHistory>>;
 function HistoryCard({ data }: { data: Hist }) {
   const { t, lang } = useT();
-  const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
-  const from = period === '1' ? new Date(new Date().toDateString()).getTime() : Date.now() - Number(period) * 864e5;
+  const [period, setPeriod] = useState<'1' | '7' | '30' | 'all'>('7');
+  // Asia/Bangkok has no DST: local day starts at UTC+7 midnight
+  const bangkokMidnight = (() => { const n = Date.now() + 7 * 36e5; return n - (n % 864e5) - 7 * 36e5; })();
+  const from = period === 'all' ? 0 : period === '1' ? bangkokMidnight : Date.now() - Number(period) * 864e5;
   const runs = data.runs.filter((r) => Date.parse(r.ended_at) >= from);
-  const withWater = runs.filter((r) => r.liters != null);
-  const liters = withWater.reduce((a, r) => a + Number(r.liters), 0);
-  const secs = runs.reduce((a, r) => a + (r.duration_sec ?? 0), 0);
+  const full = runs.filter((r) => r.observation !== 'partial');
+  const fullWater = full.filter((r) => r.liters != null);
+  const confirmedSec = full.reduce((a, r) => a + (r.duration_sec ?? 0), 0);
+  const liters = fullWater.reduce((a, r) => a + Number(r.liters), 0);
   const days = data.days.filter((d) => d.measured > 0 && Date.parse(d.day) >= from - 864e5);
   const max = Math.max(1, ...days.map((d) => d.liters));
+  const since = data.since ? new Date(data.since).toLocaleString(lang, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : null;
   return (
     <Card title={t('garden.runHistory')} className="span-all">
       <div className="ctl-row"><span className="ctl-label">{t('garden.period')}</span>
-        <Segmented label={t('garden.period')} value={period} onChange={setPeriod} options={[{ value: '1', label: t('garden.today') }, { value: '7', label: t('garden.week') }, { value: '30', label: t('garden.month') }]} /></div>
+        <Segmented label={t('garden.period')} value={period} onChange={setPeriod} options={[{ value: '1', label: t('garden.today') }, { value: '7', label: t('garden.week') }, { value: '30', label: t('garden.month') }, { value: 'all', label: t('garden.allTime') }]} /></div>
+      {since && <p className="muted">{t('garden.since')} {since}. {t('garden.noEarlier')}</p>}
       {runs.length === 0 ? <p className="muted">{t('garden.runHistoryEmpty')}</p> : (
         <>
           <dl className="kv">
             <dt>{t('garden.cycles')}</dt><dd>{runs.length}</dd>
-            <dt>{t('garden.totalTime')}</dt><dd>{dur(secs, t('unit.min'), t('unit.sec'))}</dd>
-            <dt>{t('garden.water')}</dt><dd>{withWater.length ? `${liters.toFixed(1)} ${t('unit.l')}` : '—'}{withWater.length < runs.length && <small className="muted"> ({t('garden.partial')}: {withWater.length}/{runs.length})</small>}</dd>
-            <dt>{t('garden.avgCycle')}</dt><dd>{withWater.length ? `${(liters / withWater.length).toFixed(1)} ${t('unit.l')}` : '—'}</dd>
+            <dt>{t('garden.fullCycles')}</dt><dd>{full.length}</dd>
+            <dt>{t('garden.totalTime')}</dt><dd>{full.length ? dur(confirmedSec, t('unit.min'), t('unit.sec')) : '—'}</dd>
+            <dt>{t('garden.water')}</dt><dd>{fullWater.length ? `${liters.toFixed(1)} ${t('unit.l')}` : '—'}</dd>
+            <dt>{t('garden.avgCycle')}</dt><dd>{fullWater.length ? `${(liters / fullWater.length).toFixed(1)} ${t('unit.l')}` : '—'}</dd>
           </dl>
-          {days.length > 0 && (
+          {days.length >= 2 && (
             <div role="img" aria-label={t('garden.byDay')} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
               {days.map((d) => <div key={d.day} title={`${d.day}: ${d.liters.toFixed(1)} ${t('unit.l')}`} style={{ flex: 1, height: `${Math.max(4, (d.liters / max) * 100)}%`, background: 'var(--accent, #5cc8a0)', borderRadius: 3 }} />)}
             </div>
           )}
           <ul className="list">
             {runs.slice(0, 10).map((r) => (
-              <li key={r.ended_at} className="list-row"><div><strong>{new Date(r.ended_at).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</strong>
-                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? t('garden.waterUnknown') : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : 'garden.srcUnknown')}</p></div></li>
+              <li key={r.ended_at} className="list-row"><div><strong>{new Date(r.ended_at).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}</strong>
+                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? t('garden.waterUnknown') : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : 'garden.srcUnknown')}{r.observation === 'partial' && ` · ${t('garden.partialObs')}`}</p></div></li>
             ))}
           </ul>
         </>

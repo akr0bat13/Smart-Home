@@ -79,6 +79,8 @@ export const accessRows: [string, string, string][] = [
   ['cap.washer.stop', 'Стиральная машина: пауза и остановка', 'Washer: pause and stop'], ['cap.washer.delay', 'Стиральная машина: отложенный запуск', 'Washer: delayed start'],
   ['perm.washer.stop', 'Пауза и остановка стирки', 'Pause and stop washer'],
   ['garden.other', 'Другое…', 'Other…'],
+  ['garden.allTime', 'Весь период', 'All time'], ['garden.since', 'История собирается с', 'History collected since'], ['garden.noEarlier', 'Данные за более ранний период недоступны.', 'Earlier data is not available.'],
+  ['garden.fullCycles', 'Полностью наблюдаемых', 'Fully observed'], ['garden.partialObs', 'начало не наблюдалось', 'start not observed'],
   ['garden.on', 'Включена', 'On'], ['garden.off', 'Выключена', 'Off'], ['garden.conflict', 'Данные Tuya и HA расходятся — состояние неизвестно, запуск заблокирован', 'Tuya and HA disagree — state unknown, start blocked'], ['cap.irrigation.start', 'Полив: запуск', 'Irrigation: start'], ['unit.sec', 'с', 's'], ['cap.irrigation.duration', 'Полив: длительность запуска', 'Irrigation: run duration'], ['garden.timerSet', 'Длительность в контроллере', 'Controller duration'], ['garden.flow', 'Расход сейчас', 'Flow now'], ['garden.water', 'Расход воды', 'Water use'],
   ['garden.lastRun', 'Последний полив', 'Last run'], ['garden.total', 'Всего', 'Total'], ['garden.weatherCtl', 'Автоматика контроллера', 'Controller automation'],
   ['garden.tuyaWeather', 'Погодная автоматика Tuya', 'Tuya weather automation'], ['unit.l', 'л', 'L'], ['unit.lpm', 'л/мин', 'L/min'],
