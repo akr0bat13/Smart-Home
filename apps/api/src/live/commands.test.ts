@@ -197,3 +197,13 @@ it('cycles from any source are recorded from the valve: full when the opening wa
   expect(ended[1]).toMatchObject({ observation: 'partial', startedAt: null, durationSec: null }); // our clock is never used as the duration
   hub.stop(); found.stop();
 }, 40000);
+
+it('controller automation: weather mode, weather delay and smart irrigation are written and read back', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_weather_mode', enabled: true }, 4000)).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_weather_delay', value: '48h' }, 4000)).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_smart', enabled: true }, 4000)).toBe('confirmed');
+  expect(r.dp).toMatchObject({ weather_switch: true, weather_delay: '48h', switch_enabled: true });
+  r.hub.stop();
+}, 20000);

@@ -35,6 +35,17 @@ export class HaClient {
     if (res.status === 401 || res.status === 403) throw new AdapterError('auth_failed', 'Home Assistant rejected the token');
     if (!res.ok) throw new AdapterError('upstream_error', `Home Assistant answered ${res.status}`);
   }
+  /** Services that return data (weather.get_forecasts). Read-only use only. */
+  async callServiceResponse<T>(domain: string, service: string, data: Record<string, unknown>): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.doFetch(new URL(`/api/services/${domain}/${service}?return_response`, this.baseUrl), {
+        method: 'POST', headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' }, body: JSON.stringify(data), signal: AbortSignal.timeout(10_000),
+      });
+    } catch { throw new AdapterError('not_connected', 'Home Assistant is unreachable'); }
+    if (!res.ok) throw new AdapterError('upstream_error', `Home Assistant answered ${res.status}`);
+    return ((await res.json()) as { service_response: T }).service_response;
+  }
   states = () => this.get<HaEntity[]>('/api/states');
   ping = () => this.get<{ message: string }>('/api/');
 }

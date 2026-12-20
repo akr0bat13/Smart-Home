@@ -68,6 +68,9 @@ export class TuyaClient {
       step<unknown>('status', `/v1.0/devices/${id}/status`, (r) => r),
       step<unknown>('functions', `/v1.0/devices/${id}/functions`, (r) => r),
       step<unknown>('thing_model', `/v2.0/cloud/thing/${id}/model`, (r) => r),
+      // Device report logs: is there history to recover missed watering cycles from? (query keys sorted, as Tuya signing requires)
+      step<unknown>('logs_v1', `/v1.0/devices/${id}/logs?end_time=${Date.now()}&query_type=1&size=20&start_time=${Date.now() - 7 * 864e5}&type=7`, (r) => r),
+      step<unknown>('logs_v2', `/v2.0/cloud/thing/${id}/report-logs?codes=switch_1,water_total&end_time=${Date.now()}&size=20&start_time=${Date.now() - 7 * 864e5}`, (r) => r),
       step<unknown>('properties', `/v2.0/cloud/thing/${id}/shadow/properties`, (r) => r),
     ]);
     return Object.fromEntries(rows);

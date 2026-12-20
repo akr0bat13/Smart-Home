@@ -17,6 +17,9 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('irrigation_duration'), minutes: z.number().int().min(1) }),
   z.object({ type: z.literal('irrigation_start'), minutes: z.number().int().min(1) }),
   z.object({ type: z.literal('irrigation_stop') }),
+  z.object({ type: z.literal('irrigation_weather_mode'), enabled: z.boolean() }),
+  z.object({ type: z.literal('irrigation_weather_delay'), value: z.enum(['24h', '48h', '72h', 'cancel']) }),
+  z.object({ type: z.literal('irrigation_smart'), enabled: z.boolean() }),
   z.object({ type: z.literal('washer_set'), param: z.enum(['program', 'temperature', 'spin', 'drying']), value: z.string().min(1).max(60) }),
   z.object({ type: z.literal('washer_delay'), minutes: z.number().int().min(0) }),
   z.object({ type: z.literal('washer_action'), action: z.enum(['start', 'pause', 'stop']) }),
@@ -25,12 +28,12 @@ export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -47,7 +50,7 @@ const inFlight = new Set<string>();
 export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveCommand, confirmMs = 10_000): Promise<CommandStatus> {
   const client = hub.haClient;
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
-  const irrigation = cmd.type === 'irrigation_duration' || cmd.type === 'irrigation_stop' || cmd.type === 'irrigation_start';
+  const irrigation = cmd.type.startsWith('irrigation_');
   const washer = cmd.type.startsWith('washer_');
   if (device.deviceType !== (irrigation ? 'irrigation' : washer ? 'washer' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
   if (device.availability !== 'online' || (device.stale && !irrigation)) throw new AdapterError('not_connected', 'device is offline');
@@ -60,6 +63,9 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
         if (cmd.minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
         return (await hub.tuyaCommand([{ code: 'countdown_1', value: cmd.minutes }], (s) => s.countdown_1 === cmd.minutes, confirmMs)) ? 'confirmed' : 'timeout';
       }
+      if (cmd.type === 'irrigation_weather_mode') return (await hub.tuyaCommand([{ code: 'weather_switch', value: cmd.enabled }], (x) => x.weather_switch === cmd.enabled, confirmMs)) ? 'confirmed' : 'timeout';
+      if (cmd.type === 'irrigation_weather_delay') return (await hub.tuyaCommand([{ code: 'weather_delay', value: cmd.value }], (x) => x.weather_delay === cmd.value, confirmMs)) ? 'confirmed' : 'timeout';
+      if (cmd.type === 'irrigation_smart') return (await hub.tuyaCommand([{ code: 'switch_enabled', value: cmd.enabled }], (x) => x.switch_enabled === cmd.enabled, confirmMs)) ? 'confirmed' : 'timeout';
       if (cmd.type === 'irrigation_start') return startIrrigation(hub, device, cmd.minutes, confirmMs);
       // Stop: the valve counts as closed only when Tuya reports switch_1 off AND the gateway shows the valve closed.
       const off = await hub.tuyaCommand([{ code: 'switch_1', value: false }], (s) => s.switch_1 === false, confirmMs);

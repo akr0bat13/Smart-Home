@@ -142,6 +142,28 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     return { variables: have, ok: false, tried };
   });
 
+  // Real weather for the home (Open-Meteo through Home Assistant). Forecasts are cached for 10 minutes; nothing is invented when unavailable.
+  let wxCache: { at: number; entity: string; hourly: unknown[]; daily: unknown[] } | null = null;
+  app.get('/api/live/weather', async (req) => {
+    const p = needUser(req, 'irrigation.view');
+    if (p.mode !== 'live') throw new HttpError(409, 'not_live');
+    await hub.refresh();
+    const e = hub.entityList.find((x) => x.entity_id.startsWith('weather.'));
+    if (!e || !hub.haClient) return { available: false };
+    if (!wxCache || wxCache.entity !== e.entity_id || Date.now() - wxCache.at > 600_000) {
+      try {
+        const get = async (type: 'hourly' | 'daily') => ((await hub.haClient!.callServiceResponse<Record<string, { forecast: unknown[] }>>('weather', 'get_forecasts', { entity_id: e.entity_id, type }))[e.entity_id]?.forecast ?? []);
+        wxCache = { at: Date.now(), entity: e.entity_id, hourly: (await get('hourly')).slice(0, 24), daily: (await get('daily')).slice(0, 5) };
+      } catch { wxCache = null; }
+    }
+    const a = e.attributes;
+    return {
+      available: true, updatedAt: e.last_updated, forecastAt: wxCache ? new Date(wxCache.at).toISOString() : null,
+      current: { condition: e.state, temperature: a.temperature ?? null, humidity: a.humidity ?? null, windSpeed: a.wind_speed ?? null, unit: a.temperature_unit ?? '°C', windUnit: a.wind_speed_unit ?? 'km/h' },
+      hourly: wxCache?.hourly ?? [], daily: wxCache?.daily ?? [],
+    };
+  });
+
   // Cycle history and consumption (real recorded cycles only).
   app.get('/api/live/irrigation/history', async (req) => {
     const p = needUser(req, 'irrigation.analytics');

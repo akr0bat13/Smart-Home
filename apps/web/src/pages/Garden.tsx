@@ -15,6 +15,38 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 /** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
 const dur = (sec: number | null, unit: string, secUnit: string) => (sec == null ? '—' : sec < 120 ? `${sec} ${secUnit}` : `${Math.round(sec / 60)} ${unit}`);
 
+const WX = ['clear-night', 'cloudy', 'fog', 'hail', 'lightning', 'lightning-rainy', 'partlycloudy', 'pouring', 'rainy', 'snowy', 'snowy-rainy', 'sunny', 'windy', 'windy-variant', 'exceptional'];
+
+function WeatherCard() {
+  const { t, lang } = useT();
+  const q = useQuery({ queryKey: ['live-weather'], queryFn: api.liveWeather, refetchInterval: 600_000, staleTime: 300_000, retry: false });
+  const w = q.data;
+  const cond = (c?: string) => (c && WX.includes(c) ? t(`wxl.${c}`) : c ?? '—');
+  const hm = (iso: string) => new Date(iso).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+  const day = (iso: string) => new Date(iso).toLocaleDateString(lang, { weekday: 'short', day: 'numeric', timeZone: 'Asia/Bangkok' });
+  return (
+    <Card title={t('garden.weatherBlock')}>
+      {!w?.available || !w.current ? <p className="muted">{q.isLoading ? '…' : t('garden.weatherNone')}</p> : (
+        <>
+          <p><strong style={{ fontSize: '1.6rem' }}>{w.current.temperature != null ? `${Math.round(w.current.temperature)}${w.current.unit}` : '—'}</strong> {cond(w.current.condition)}</p>
+          <dl className="kv">
+            {w.current.humidity != null && <><dt>{t('garden.humidity')}</dt><dd>{w.current.humidity}%</dd></>}
+            {w.current.windSpeed != null && <><dt>{t('garden.wind')}</dt><dd>{Math.round(w.current.windSpeed)} {w.current.windUnit}</dd></>}
+            {w.daily[0]?.precipitation_probability != null && <><dt>{t('garden.rainToday')}</dt><dd>{w.daily[0].precipitation_probability}%{w.daily[0].precipitation != null ? ` · ${w.daily[0].precipitation} ${t('unit.mm')}` : ''}</dd></>}
+          </dl>
+          {w.hourly.length > 0 && <>
+            <p className="muted">{t('garden.hourly')}</p>
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto' }}>{w.hourly.slice(0, 12).map((h) => (
+              <div key={h.datetime} style={{ textAlign: 'center', minWidth: 48 }}><div className="muted">{hm(h.datetime)}</div><div>{h.temperature != null ? `${Math.round(h.temperature)}°` : '—'}</div><div className="muted">{h.precipitation_probability != null ? `${h.precipitation_probability}%` : ''}</div></div>))}</div></>}
+          {w.daily.length > 0 && <ul className="list">{w.daily.map((d) => (
+            <li key={d.datetime} className="list-row"><strong>{day(d.datetime)}</strong><span>{cond(d.condition)} · {d.templow != null ? `${Math.round(d.templow)}–` : ''}{d.temperature != null ? `${Math.round(d.temperature)}°` : '—'}{d.precipitation_probability != null ? ` · ${d.precipitation_probability}%` : ''}</span></li>))}</ul>}
+          <p className="muted">{t('live.updated')}: {w.forecastAt ? hm(w.forecastAt) : '—'}</p>
+        </>
+      )}
+    </Card>
+  );
+}
+
 const PRESETS = ['2', '5', '10', '15', '30', '60'];
 type Hist = Awaited<ReturnType<typeof api.irrigationHistory>>;
 function HistoryCard({ data }: { data: Hist }) {
@@ -73,6 +105,8 @@ function LiveGarden({ device }: { device: Device }) {
   const perms = snapshot?.access.permissions ?? [];
   const canStop = perms.includes('irrigation.stop');
   const canDuration = perms.includes('irrigation.duration') && (snapshot?.liveCommands ?? []).includes('irrigation.duration');
+  const canWeather = perms.includes('irrigation.weather') && (snapshot?.liveCommands ?? []).includes('irrigation.weather');
+  const canSmart = perms.includes('irrigation.schedule') && (snapshot?.liveCommands ?? []).includes('irrigation.smart');
   const canStart = perms.includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
   const hist = useQuery({ queryKey: ['irr-history'], queryFn: api.irrigationHistory, enabled: perms.includes('irrigation.analytics'), refetchInterval: open ? 20_000 : 120_000 });
   const [note, setNote] = useState('');
@@ -131,12 +165,20 @@ function LiveGarden({ device }: { device: Device }) {
         )}
         {s.weatherSwitch != null && (
           <Card title={t('garden.weatherCtl')}>
-            <dl className="kv">
-              <dt>{t('garden.tuyaWeather')}</dt><dd>{s.weatherSwitch ? t('garden.on') : t('garden.off')}</dd>
-              <dt>{t('garden.smartIrrigation')}</dt><dd>{s.scheduleEnabled ? t('garden.on') : t('garden.off')}</dd>
-            </dl>
+            <div className="ctl-row"><span className="ctl-label">{t('garden.tuyaWeather')}</span>
+              {canWeather ? <Toggle label={t('garden.tuyaWeather')} checked={!!s.weatherSwitch} disabled={dead} onChange={(enabled) => void send({ type: 'irrigation_weather_mode', enabled })} />
+                : <span>{s.weatherSwitch ? t('garden.on') : t('garden.off')}</span>}</div>
+            <p className="muted">{t('garden.tuyaWeatherHelp')}</p>
+            <div className="ctl-row"><span className="ctl-label">{t('garden.smartIrrigation')}</span>
+              {canSmart ? <Toggle label={t('garden.smartIrrigation')} checked={!!s.scheduleEnabled} disabled={dead} onChange={(enabled) => void send({ type: 'irrigation_smart', enabled })} />
+                : <span>{s.scheduleEnabled ? t('garden.on') : t('garden.off')}</span>}</div>
+            <p className="muted">{t('garden.smartHelp')}</p>
+            <p className="ctl-label">{t('garden.delay')}: {s.weatherDelay ?? '—'}</p>
+            {canWeather && <div className="chips">{['24h', '48h', '72h', 'cancel'].map((v) => <button key={v} type="button" className="chip" disabled={dead} onClick={() => void send({ type: 'irrigation_weather_delay', value: v })}>{v === 'cancel' ? t('garden.delayCancel') : `${v.replace('h', '')} ${t('unit.h')}`}</button>)}</div>}
+            <p className="muted">{t('garden.delayHelp')}</p>
           </Card>
         )}
+        <WeatherCard />
         {hist.data && <HistoryCard data={hist.data} />}
       </div>
     </>
