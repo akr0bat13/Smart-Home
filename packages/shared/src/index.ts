@@ -73,6 +73,13 @@ export interface IntegrationStatus {
   id: IntegrationId; name: string; status: 'demo' | 'not_connected'; connectionType: ConnectionType;
 }
 
+export type ProviderStatus = 'not_connected' | 'connecting' | 'connected' | 'auth_required' | 'error' | 'pending_approval';
+/** One vendor account of the home. Credentials are never part of it. */
+export interface ProviderConnection {
+  id: Exclude<IntegrationId, 'demo'>; account: string; status: ProviderStatus;
+  deviceCount: number; lastSyncAt: string | null; error: string | null; hasCredentials: boolean;
+}
+
 export interface SecurityState { armed: boolean; siren: boolean }
 
 /** What the caller may see: fields are null or empty when the caller lacks the permission. */

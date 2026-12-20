@@ -48,6 +48,12 @@ describe('hardening', () => {
     expect(await new AuthService(ctx.db).authenticate(token)).not.toBeNull();
   });
 
+  it('integrations list never fakes a connection: LifeSmart waits for approval, others are not connected', async () => {
+    const items = (await call('GET', '/api/integrations')).json().items as { id: string; status: string }[];
+    expect(items.find((i) => i.id === 'lifesmart')?.status).toBe('pending_approval');
+    expect(items.filter((i) => i.id !== 'lifesmart').every((i) => i.status === 'not_connected')).toBe(true);
+  });
+
   it('an invitation works once', async () => {
     const inv = (await call('POST', '/api/invitations', { name: 'G', email: 'g@example.com', role: 'viewer' })).json();
     const token = inv.token as string;

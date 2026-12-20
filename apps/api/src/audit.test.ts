@@ -76,7 +76,8 @@ describe('activity log', () => {
     const put = await app.inject({ method: 'PUT', url: '/api/integrations/lifesmart/credentials', payload: { appKey: 'KEY-VALUE-1', appToken: 'TOKEN-VALUE-2' }, headers: { ...H, cookie } });
     expect(put.statusCode).toBe(200);
     const list = await app.inject({ url: '/api/integrations', headers: { cookie } });
-    expect(list.json().items[0]).toEqual({ id: 'lifesmart', status: 'not_connected', hasCredentials: true });
+    expect(list.json().items.find((i: { id: string }) => i.id === 'lifesmart')).toMatchObject({ status: 'not_connected', hasCredentials: true });
+    expect(list.json().items.find((i: { id: string }) => i.id === 'tcl')).toMatchObject({ status: 'not_connected', hasCredentials: false });
     await settle();
     const dump = JSON.stringify(await db.query('select * from integrations')) + JSON.stringify(await db.query('select * from audit_log')) + list.body;
     expect(dump).not.toContain('KEY-VALUE-1');

@@ -29,7 +29,7 @@ export function Settings() {
         {user && (
           <Card title={t('settings.access')}>
             <nav className="menu-inline">
-              {[['profile', 'profile.title'], ['members', 'members.title'], ['roles', 'roles.title'], ['sessions', 'sessions.title'], ['invitations', 'invitations.title'], ['activity', 'activity.title']].map(([to, k]) => (
+              {[['profile', 'profile.title'], ['members', 'members.title'], ['roles', 'roles.title'], ['sessions', 'sessions.title'], ['invitations', 'invitations.title'], ['integrations', 'integrations.title'], ['activity', 'activity.title']].map(([to, k]) => (
                 <Link key={to} to={`/settings/${to}`} className="menu-row"><span>{t(k as string)}</span><ChevronRight size={18} /></Link>
               ))}
             </nav>

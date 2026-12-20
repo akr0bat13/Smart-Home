@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   userSettingsSchema, acceptInviteSchema, appModeSchema, canControlDevice, canSeeDevice, can, commandSchema, deviceRoomSchema, effectivePermissions, enabledSchema,
-  homeModeSchema, inviteSchema, memberUpdateSchema, resetPasswordSchema, roomNameSchema, sirenSchema, type Permission,
+  homeModeSchema, inviteSchema, memberUpdateSchema, resetPasswordSchema, roomNameSchema, sirenSchema, type Permission, type ProviderConnection, type ProviderStatus,
 } from '@smart-home/shared';
 import { demoVisitor, filterSnapshot } from './access/filter.js';
 import { MemberService } from './auth/members.js';
@@ -150,29 +150,39 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
   });
 
   // --- vendor integrations: credentials are write-only (stored encrypted, never returned)
-  const vendor = z.object({ id: z.enum(['lifesmart', 'tcl', 'xiaomi', 'tuya', 'solarcloud', 'homeassistant']) });
+  const PROVIDERS = ['lifesmart', 'tcl', 'xiaomi', 'tuya', 'solarcloud', 'homeassistant'] as const;
+  const vendor = z.object({ id: z.enum(PROVIDERS) });
   const credentials = z.object({
     appKey: z.string().min(1).max(200), appToken: z.string().min(1).max(400),
     userId: z.string().max(200).optional(), userToken: z.string().max(400).optional(), region: z.string().max(20).optional(),
   }).strict();
   app.get('/api/integrations', async (req) => {
     const p = needUser(req, 'integrations.view');
-    const rows = await db.query<{ id: string; status: string; has: boolean }>(
-      'select id, status, credentials_enc is not null as has from integrations where home_id = $1', [p.homeId]);
-    return { encryptionReady: !!vault, items: rows.map((r) => ({ id: r.id, status: r.status, hasCredentials: r.has })) };
+    const rows = await db.query<{ id: string; account: string; status: ProviderStatus; device_count: number; last_sync_at: Date | null; last_error: string | null; has: boolean }>(
+      'select id, account, status, device_count, last_sync_at, last_error, credentials_enc is not null as has from integrations where home_id = $1', [p.homeId]);
+    const known = new Map(rows.map((r) => [r.id, r]));
+    const connections: ProviderConnection[] = [
+      ...rows.map((r) => ({ id: r.id as ProviderConnection['id'], account: r.account, status: r.status, deviceCount: r.device_count,
+        lastSyncAt: r.last_sync_at?.toISOString() ?? null, error: r.last_error, hasCredentials: r.has })),
+      // Vendors without a row yet. LifeSmart waits for the Open Platform review, so it is never shown as connectable.
+      ...PROVIDERS.filter((id) => !known.has(id)).map((id) => ({ id, account: 'main', status: (id === 'lifesmart' ? 'pending_approval' : 'not_connected') as ProviderStatus,
+        deviceCount: 0, lastSyncAt: null, error: null, hasCredentials: false })),
+    ];
+    return { encryptionReady: !!vault, items: connections };
   });
   app.put('/api/integrations/:id/credentials', async (req) => {
     const p = needUser(req, 'integrations.manage');
     const { id } = vendor.parse(req.params);
     const data = credentials.parse(req.body);
     if (!vault) throw new HttpError(503, 'encryption_not_configured');
-    // Saved only. Status stays not_connected until the connection is verified read-only with the owner.
+    // Saved only. Status leaves not_connected after a real verified read, never on save.
     await db.query(
-      `insert into integrations (home_id, id, status, credentials_enc) values ($1, $2, 'not_connected', $3)
-       on conflict (home_id, id) do update set credentials_enc = excluded.credentials_enc, status = 'not_connected', connected_at = null`,
+      `insert into integrations (home_id, id, account, status, credentials_enc) values ($1, $2, 'main', 'not_connected', $3)
+       on conflict (home_id, id, account) do update set credentials_enc = excluded.credentials_enc, status = 'not_connected', connected_at = null, last_error = null`,
       [p.homeId, id, vault.encrypt(data as Record<string, string>)]);
     return { ok: true };
   });
+  // Disconnect: forgets credentials and synced state of this vendor. Devices in the vendor app are untouched.
   app.delete('/api/integrations/:id/credentials', async (req) => {
     const p = needUser(req, 'integrations.manage');
     await db.query('delete from integrations where home_id = $1 and id = $2', [p.homeId, vendor.parse(req.params).id]);

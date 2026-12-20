@@ -14,6 +14,7 @@ import { Settings } from '../pages/Settings';
 import { Login, Setup, TokenPassword } from '../pages/account/AuthPages';
 import { Members } from '../pages/account/Members';
 import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/AccessPages';
+import { Integrations } from '../pages/account/Integrations';
 import { ActivityLog } from '../pages/account/ActivityLog';
 import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome } from '../shared/api/home';
@@ -89,6 +90,7 @@ export function App() {
             <Route path="/settings/roles" element={<RolesMatrix />} />
             <Route path="/settings/sessions" element={<Sessions />} />
             <Route path="/settings/invitations" element={<Invitations />} />
+            <Route path="/settings/integrations" element={<Integrations />} />
             <Route path="/settings/activity" element={<ActivityLog />} />
             <Route path="/login" element={<Login />} />
             <Route path="/setup" element={<Setup />} />

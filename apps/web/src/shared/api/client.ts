@@ -1,4 +1,4 @@
-import type { Command, HomeMode, Role, Snapshot, UserSettings } from '@smart-home/shared';
+import type { Command, HomeMode, ProviderConnection, Role, Snapshot, UserSettings } from '@smart-home/shared';
 
 export interface SessionInfo { authenticated: boolean; user: { id: string; name: string; email: string; role: Role; homeId: string } | null }
 export interface Member {
@@ -58,6 +58,8 @@ export const api = {
   revokeMember: (id: string) => request<unknown>(`/members/${id}`, 'DELETE'),
   memberResetLink: (id: string) => request<{ token: string; expiresInMinutes: number }>(`/members/${id}/reset-link`, 'POST', {}),
   memberSessions: (id: string) => request<SessionRow[]>(`/members/${id}/sessions`),
+  integrations: () => request<{ encryptionReady: boolean; items: ProviderConnection[] }>('/integrations'),
+  disconnectIntegration: (id: string) => request<unknown>(`/integrations/${id}/credentials`, 'DELETE'),
   invitations: () => request<Invitation[]>('/invitations'),
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
   revokeInvitation: (id: string) => request<unknown>(`/invitations/${id}`, 'DELETE'),
