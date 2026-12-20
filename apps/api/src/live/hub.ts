@@ -1,8 +1,32 @@
 import { EventEmitter } from 'node:events';
 import type { Device } from '@smart-home/shared';
-import { HaClient, mapFridge, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
+import { HaClient, mapFridge, mapIrrigation, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
 
-const OURS = /_(rd01j2|f35th)_/;
+export interface LiveEvent { id: string; at: string; kind: 'appliance' | 'irrigation'; key: string; level: 'info' | 'warning'; params: Record<string, string>; read: boolean }
+
+/** What happened between two states of one device. Only real transitions; nothing is guessed (door code meaning is still unconfirmed, so only the code change is reported). */
+export function diffEvents(prev: Device, cur: Device): Omit<LiveEvent, 'id' | 'at' | 'read'>[] {
+  const out: Omit<LiveEvent, 'id' | 'at' | 'read'>[] = [];
+  const params = (extra: Record<string, string> = {}) => ({ device: cur.name, ...extra });
+  const a = prev.state as Record<string, unknown>, b = cur.state as Record<string, unknown>;
+  const kind = cur.deviceType === 'irrigation' ? 'irrigation' : 'appliance';
+  if (prev.stale !== cur.stale) out.push({ kind, key: cur.stale ? 'event.lost' : 'event.back', level: cur.stale ? 'warning' : 'info', params: params() });
+  if (cur.deviceType === 'fridge' && a.doorStatusRaw != null && b.doorStatusRaw != null && a.doorStatusRaw !== b.doorStatusRaw)
+    out.push({ kind, key: 'event.fridgeDoorCode', level: 'info', params: params({ from: String(a.doorStatusRaw), to: String(b.doorStatusRaw) }) });
+  if (cur.deviceType === 'washer') {
+    const done = (x: Record<string, unknown>) => x.statusRaw === 'Completed' || x.runStatus === 'Washing Completed';
+    if (!done(a) && done(b)) out.push({ kind, key: 'event.washerDoneLive', level: 'info', params: params() });
+    if ((a.fault === 'No Faults' || a.fault == null) && b.fault && b.fault !== 'No Faults') out.push({ kind, key: 'event.washerFault', level: 'warning', params: params({ fault: String(b.fault) }) });
+  }
+  if (cur.deviceType === 'irrigation') {
+    const open = (d: Device) => (d.state.zones as { open: boolean | null }[])[0]?.open;
+    if (open(prev) === false && open(cur) === true) out.push({ kind, key: 'event.valveOpen', level: 'info', params: params() });
+    if (open(prev) === true && open(cur) === false) out.push({ kind, key: 'event.valveClosed', level: 'info', params: params() });
+  }
+  return out;
+}
+
+const OURS = /_(rd01j2|f35th)_|sprinkler_controller/;
 type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unknown; onmessage: unknown; onclose: unknown; onerror: unknown };
 
 /**
@@ -13,6 +37,9 @@ type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unkno
 export class LiveHub extends EventEmitter {
   private entities = new Map<string, HaEntity>();
   private last = new Map<string, string>();
+  private prev = new Map<string, Device>();
+  events: LiveEvent[] = [];
+  private seq = 0;
   private triedAt = 0;
   private inflight: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -90,7 +117,7 @@ export class LiveHub extends EventEmitter {
       if (this.ws !== ws) return;
       this.ws = null; this.socketUp = false;
       if (this.timer) clearInterval(this.timer);
-      this.error ??= 'gateway_connection_lost';
+      // Not an error yet: REST polling takes over, and only a failed poll marks the data stale.
       this.emitChanges(true);
       if (!this.stopped) setTimeout(() => this.start(), this.backoff = Math.min(this.backoff * 2, 30_000)).unref();
     };
@@ -114,11 +141,13 @@ export class LiveHub extends EventEmitter {
     return false;
   }
 
+  markRead() { this.events.forEach((e) => (e.read = true)); }
+
   meta() { return { syncedAt: this.syncedAt, fullSyncAt: this.fullSyncAt, error: this.error, socketUp: this.socketUp }; }
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    return [mapFridge(all), mapWasher(all)].filter((d): d is Device => !!d)
+    return [mapFridge(all), mapWasher(all), mapIrrigation(all)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
   }
 
@@ -128,6 +157,12 @@ export class LiveHub extends EventEmitter {
       const key = JSON.stringify([d.state, d.availability, d.stale, d.lastSeen]);
       const same = this.last.get(d.id) === key;
       this.last.set(d.id, key);
+      if (!same) {
+        const before = this.prev.get(d.id); // first sight of a device is not an event
+        if (before) for (const ev of diffEvents(before, d)) this.events.unshift({ ...ev, id: `ev${++this.seq}`, at: new Date(this.now()).toISOString(), read: false });
+        this.events.length = Math.min(this.events.length, 50);
+        this.prev.set(d.id, d);
+      }
       return !same;
     });
     if (changed.length || all) this.emit('change', changed, this.meta());

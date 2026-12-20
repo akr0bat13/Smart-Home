@@ -17,7 +17,7 @@ import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/Ac
 import { Integrations } from '../pages/account/Integrations';
 import { ActivityLog } from '../pages/account/ActivityLog';
 import { useSession, useSettingsSync } from '../shared/api/session';
-import { useHome } from '../shared/api/home';
+import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtTime } from '../shared/lib/format';
 import { NoAccess } from '../shared/ui';
@@ -53,6 +53,7 @@ export function App() {
   const { stale, savedAt, loading } = useHome();
   const { user } = useSession();
   useSettingsSync();
+  useLiveStream();
   const { snapshot } = useHome();
   const perms = new Set(snapshot?.access.permissions ?? []);
   const allowed = (i: Item) => !needs[i.to] || needs[i.to]!.some((p) => perms.has(p));
@@ -68,7 +69,7 @@ export function App() {
       </aside>
       <div className="content">
         <div className="banners">
-          <div className="banner banner-demo" role="note">{t('banner.demo')}</div>
+          <div className="banner banner-demo" role="note">{t(snapshot?.appMode === 'live' ? 'banner.live' : 'banner.demo')}</div>
           {stale && !loading && (
             <div className="banner banner-stale" role="status"><WifiOff size={16} />{t('banner.stale', { time: fmtTime(new Date(savedAt).toISOString(), lang) })}</div>
           )}

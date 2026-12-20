@@ -16,7 +16,7 @@ function fakeSocket() {
 it('authenticates, loads a snapshot, emits only real changes and goes stale on disconnect', async () => {
   vi.useFakeTimers();
   const sock = fakeSocket();
-  const hub = new LiveHub(null, { wsUrl: 'ws://ha/api/websocket', token: 'T', socket: () => sock as never });
+  const hub = new LiveHub({ states: async () => { throw new Error('down'); } } as never, { wsUrl: 'ws://ha/api/websocket', token: 'T', socket: () => sock as never });
   const changes: string[][] = [];
   hub.on('change', (d: { id: string; state: { fridgeTemp: number }; stale?: boolean }[]) => changes.push(d.map((x) => `${x.id}:${x.state.fridgeTemp}:${x.stale ?? false}`)));
   hub.start();
@@ -37,8 +37,18 @@ it('authenticates, loads a snapshot, emits only real changes and goes stale on d
   event('12'); await vi.advanceTimersByTimeAsync(400); // same value again: nothing emitted
   expect(changes.length).toBe(n);
 
-  sock.close();                                        // lost: last known value kept, flagged stale
+  sock.close();                                        // socket lost: REST takes over; nothing is stale until a poll fails
   expect(hub.socketUp).toBe(false);
+  await hub.refresh();                                 // poll fails too: last known value kept, flagged stale
   expect(changes.at(-1)).toEqual(['homeassistant:fridge:12:true']);
   hub.stop(); vi.useRealTimers();
+});
+
+it('turns real transitions into events and ignores first sight', async () => {
+  const { diffEvents } = await import('./hub.js');
+  const d = (state: Record<string, unknown>, stale = false) => ({ name: 'W', deviceType: 'washer', state, stale }) as never;
+  expect(diffEvents(d({ statusRaw: 'Running', fault: 'No Faults' }), d({ statusRaw: 'Completed', fault: 'No Faults' })).map((e) => e.key)).toEqual(['event.washerDoneLive']);
+  expect(diffEvents(d({ fault: 'No Faults' }), d({ fault: 'Door not closed E2' })).map((e) => e.key)).toEqual(['event.washerFault']);
+  expect(diffEvents(d({}, false), d({}, true)).map((e) => e.key)).toEqual(['event.lost']);
+  expect(diffEvents(d({ statusRaw: 'Off' }), d({ statusRaw: 'Off' }))).toEqual([]);
 });

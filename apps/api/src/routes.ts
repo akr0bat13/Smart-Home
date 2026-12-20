@@ -44,7 +44,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
   });
   // Live mode never touches the demo sandbox: only account, settings and integration routes may write.
   app.addHook('onRequest', async (req) => {
-    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live)(\/|$|\?)/.test(req.url))
+    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live|notifications)(\/|$|\?)/.test(req.url))
       throw new HttpError(409, 'live_mode_read_only');
   });
   /** The demo home of this caller: per session for signed-in users, per cookie for visitors. */
@@ -72,7 +72,9 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     const used = new Set(devices.map((d) => d.roomId));
     return filterSnapshot({
       ...full, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
-      energy: null, weather: null, security: null, automations: [], notifications: [], events: [],
+      energy: null, weather: null, security: null, automations: [],
+      notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
+      events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
       liveCommands: [...enabledGroups()],
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
     }, who(req), false);
@@ -92,8 +94,9 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const visible = (devices: Device[]) => devices.filter((d) => canSeeDevice(p, d));
-    send('sync', { devices: visible(hub.devices()), meta: hub.meta() });
-    const onChange = (devices: Device[], meta: unknown) => send('devices', { devices: visible(devices), meta });
+    const events = () => hub.events.filter((e) => can(p, e.kind === 'irrigation' ? 'irrigation.view' : 'appliances.view'));
+    send('sync', { devices: visible(hub.devices()), meta: hub.meta(), events: events() });
+    const onChange = (devices: Device[], meta: unknown) => send('devices', { devices: visible(devices), meta, events: events() });
     hub.on('change', onChange);
     const beat = setInterval(() => res.write(': hb\n\n'), 25_000);
     const end = setTimeout(() => res.end(), 10 * 60_000);
@@ -174,7 +177,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     if (a.category === 'security') need(req, 'security.arm');
     return write(req, () => S(req).runAutomation(a.id, (d) => canControlDevice(p, d)));
   });
-  app.post('/api/notifications/read', async (req) => write(req, () => S(req).markNotificationsRead()));
+  app.post('/api/notifications/read', async (req) => write(req, () => (req.principal?.mode === 'live' ? hub.markRead() : S(req).markNotificationsRead())));
   app.post('/api/demo/reset', async (req) => { need(req, 'settings.manage'); return write(req, () => S(req).reset()); });
 
   // --- accounts
@@ -245,8 +248,8 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       `insert into integrations (home_id, id, account, status, device_count, last_sync_at, last_error) values ($1, 'homeassistant', 'main', $2, $3, now(), $4)
        on conflict (home_id, id, account) do update set status = $2, device_count = $3, last_sync_at = now(), last_error = $4`, [p.homeId, status, count, err]);
     try {
-      // Only the Xiaomi appliances, every domain (sensor, number, select, switch, button...), so the owner can see what is readable and what is writable.
-      const list = (await new HaClient(url, token).states()).filter((e) => /_(rd01j2|f35th)_/.test(e.entity_id));
+      // Only the Xiaomi appliances and the Tuya sprinkler, every domain (sensor, number, select, switch, button...), so the owner can see what is readable and what is writable.
+      const list = (await new HaClient(url, token).states()).filter((e) => /_(rd01j2|f35th)_|sprinkler_controller/.test(e.entity_id));
       await upsert('connected', list.length, null);
       return list.map((e) => ({ id: e.entity_id, name: e.attributes.friendly_name ?? null, state: e.state, deviceClass: e.attributes.device_class ?? null,
         unit: e.attributes.unit_of_measurement ?? null, min: e.attributes.min ?? null, max: e.attributes.max ?? null, step: e.attributes.step ?? null,

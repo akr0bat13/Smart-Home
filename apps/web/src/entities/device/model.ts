@@ -4,7 +4,7 @@ export type AcState = {
   on: boolean; target: number; roomTemp: number | null; mode: string; fan: string; swing: boolean;
   schedule: { enabled: boolean; on: string; off: string };
 };
-export type Zone = { id: string; name: string; remainingSec: number; runMinutes: number };
+export type Zone = { id: string; name: string; remainingSec: number; runMinutes: number; open?: boolean | null };
 export type IrrigationState = { schedule: { enabled: boolean; time: string; minutes: number }; zones: Zone[] };
 export type WasherState = { status: 'idle' | 'running' | 'done'; program: string | null; stage: string; progress: number; remainingMin: number };
 export type FridgeState = { fridgeTemp: number; freezerTemp: number; doorOpen: boolean; mode: string };
@@ -21,7 +21,7 @@ export function isActive(d: Device): boolean {
   switch (d.deviceType) {
     case 'light': case 'ac': return Boolean(s.on);
     case 'washer': return s.status === 'running';
-    case 'irrigation': return (s.zones as Zone[]).some((z) => z.remainingSec > 0);
+    case 'irrigation': return (s.zones as Zone[]).some((z) => z.remainingSec > 0 || z.open === true);
     default: return false;
   }
 }

@@ -74,7 +74,7 @@ export function mapFridge(all: HaEntity[]): Device | null {
   const tt = pick(all, 'rd01j2', 'p_3_2'), zt = pick(all, 'rd01j2', 'p_4_2'), mode = pick(all, 'rd01j2', 'p_2_2');
   if (!t && !z) return null;
   const seen = [t, z, door, tt, zt, mode].filter(Boolean).map((e) => e!.last_changed ?? e!.last_updated).sort().pop() ?? '';
-  return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'kitchen', 'rd01j2', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
+  return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'kitchen', 'MRS64HMPATH', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
     fridgeTemp: num(t), freezerTemp: num(z), fridgeTarget: num(tt), freezerTarget: num(zt), fridgeTargetRange: range(tt), freezerTargetRange: range(zt),
     mode: txt(mode), modeOptions: mode?.attributes.options ?? null,
     // Door code semantics are not confirmed by the MIoT spec or by observation yet: raw only, never interpreted.
@@ -90,12 +90,28 @@ export function mapWasher(all: HaEntity[]): Device | null {
   if (!st) return null;
   const run = pick(all, 'f35th', 'p_2_11');
   const raw = txt(st);
-  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
+  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'WD105MJA10TH', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
     statusRaw: raw, status: (raw && PHASE[raw]) || 'unknown', runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
     remainingMin: num(pick(all, 'f35th', 'p_2_10')), program: txt(pick(all, 'f35th', 'p_2_3')), temperature: txt(pick(all, 'f35th', 'p_2_5')),
     spin: txt(pick(all, 'f35th', 'p_2_7')), dryLevel: txt(pick(all, 'f35th', 'p_2_26')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),
   });
+}
+
+/** Tuya sprinkler controller via the HA Tuya integration: one valve entity plus battery. Zones are exactly what the gateway exposes, nothing invented. */
+export function mapIrrigation(all: HaEntity[]): Device | null {
+  const mine = all.filter((e) => e.entity_id.includes('sprinkler_controller'));
+  const valve = mine.find((e) => /^(valve|switch)\./.test(e.entity_id));
+  if (!valve) return null;
+  const battery = mine.find((e) => e.entity_id.startsWith('sensor.') && e.attributes.device_class === 'battery');
+  const online = !OFFLINE.has(valve.state);
+  const open = valve.state === 'open' || valve.state === 'on';
+  return {
+    id: 'homeassistant:irrigation', name: String(valve.attributes.friendly_name ?? 'Sprinkler Controller').replace(/\s+(Valve|Клапан)$/i, ''), manufacturer: 'Tuya', model: 'Sprinkler Controller',
+    deviceType: 'irrigation', roomId: 'garden', integrationId: 'homeassistant', plannedIntegrationId: 'tuya', capabilities: [], isDemo: false,
+    availability: online ? 'online' : 'offline', lastSeen: valve.last_changed ?? valve.last_updated, connectionType: 'cloud', stateAccuracy: online ? 'confirmed' : 'unknown',
+    state: { zones: [{ id: valve.entity_id, name: 'zone1', open: online ? open : null, remainingSec: 0, runMinutes: 0 }], batteryPct: num(battery), schedule: null, valveState: online ? valve.state : null },
+  } as Device;
 }
 
 /** Entity ids the owner-approved fridge commands may write. Resolved on the server, never taken from the client. */

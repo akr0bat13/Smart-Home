@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdapterError } from '../adapters/types.js';
-import { HaClient, HomeAssistantAdapter, mapFridge, mapWasher } from './homeassistant.js';
+import { HaClient, HomeAssistantAdapter, mapFridge, mapIrrigation, mapWasher } from './homeassistant.js';
 
 const states = [
   { entity_id: 'climate.bedroom', state: 'cool', last_updated: '2026-12-20T00:00:00Z', attributes: { friendly_name: 'AC', temperature: 24, current_temperature: 27.5, fan_mode: 'auto' } },
@@ -45,4 +45,15 @@ describe('Xiaomi mapping (ids from the real device list)', () => {
     expect(mapWasher(all)?.state).toMatchObject({ statusRaw: 'Off', status: 'idle', remainingMin: 0, runStatus: 'Not Run', energyKwh: null });
     expect(mapFridge([])).toBeNull();
   });
+});
+
+it('maps the Tuya sprinkler: one zone from the valve entity, battery separate, nothing invented', () => {
+  const at = '2026-12-20T07:00:00Z';
+  const d = mapIrrigation([
+    { entity_id: 'valve.sprinkler_controller_valve', state: 'closed', attributes: { friendly_name: 'Sprinkler Controller Valve' }, last_updated: at },
+    { entity_id: 'sensor.sprinkler_controller_battery', state: '100', attributes: { device_class: 'battery' }, last_updated: at },
+  ]);
+  expect(d?.state).toMatchObject({ batteryPct: 100, schedule: null, zones: [{ open: false }] });
+  expect((d?.state.zones as unknown[]).length).toBe(1);
+  expect(mapIrrigation([])).toBeNull();
 });

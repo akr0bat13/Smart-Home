@@ -5,7 +5,7 @@ import { useDeviceCommand } from '../../shared/api/home';
 import { useT } from '../../shared/i18n';
 import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
 import { Pill, Progress, Toggle } from '../../shared/ui';
-import { type AcState, type FridgeState, type IrrigationState, type WasherState, isConnected, stateOf } from './model';
+import { type AcState, type FridgeState, type IrrigationState, type WasherState, isConnected, statusKey, stateOf } from './model';
 import { DeviceIcon } from './DeviceIcon';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
@@ -41,19 +41,22 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
       break;
     case 'irrigation': {
       const z = stateOf<IrrigationState>(device).zones.find((x) => x.remainingSec > 0);
-      line = z ? `${t(z.name)} · ${mmss(z.remainingSec)}` : t('state.idle');
+      line = device.isDemo ? (z ? `${t(z.name)} · ${mmss(z.remainingSec)}` : t('state.idle'))
+        : device.stale || !connected ? t('st.unknown') : stateOf<IrrigationState>(device).zones.some((x) => x.open) ? t('garden.valveOpen') : t('garden.valveClosed');
       link = '/garden';
       break;
     }
     case 'fridge': {
       const f = stateOf<FridgeState>(device);
-      line = `${f.fridgeTemp}° / ${f.freezerTemp}°`;
+      line = `${f.fridgeTemp ?? '—'}° / ${f.freezerTemp ?? '—'}°`;
       link = '/appliances';
       break;
     }
     case 'washer': {
       const w = stateOf<WasherState>(device);
-      line = w.status === 'running' ? `${t(`stage.${w.stage}`)} · ${hoursMin(w.remainingMin, lang)}` : w.status === 'done' ? t('washer.done') : t('state.idle');
+      const ws = device.state as { runStatus?: string | null; statusRaw?: string | null; remainingMin: number | null };
+      if (!device.isDemo) line = !connected ? t('st.unknown') : w.status === 'running' ? `${t(statusKey(ws.runStatus))}${ws.remainingMin ? ` · ${hoursMin(ws.remainingMin, lang)}` : ''}` : t(statusKey(ws.statusRaw));
+      else line = w.status === 'running' ? `${t(`stage.${w.stage}`)} · ${hoursMin(w.remainingMin, lang)}` : w.status === 'done' ? t('washer.done') : t('state.idle');
       link = '/appliances';
       break;
     }
@@ -65,7 +68,7 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
       <div className="device-main">
         {link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>}
         <span className="device-line">{line}</span>
-        {device.deviceType === 'washer' && (device.state.status === 'running') && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
+        {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
         {device.deviceType === 'light' && Boolean(s.on) && (
           <input type="range" min={1} max={100} value={Number(s.brightness)} aria-label={t('light.brightness')}
             onChange={(e) => send({ type: 'brightness', value: Number(e.target.value) })} />

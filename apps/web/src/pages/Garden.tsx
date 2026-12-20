@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Device } from '@smart-home/shared';
 import { CloudRain, Sun, Cloud, CloudSun, CloudLightning, Play, Square } from 'lucide-react';
 import { type IrrigationState, ofType, stateOf } from '../entities/device/model';
 import { useDeviceCommand, useHome } from '../shared/api/home';
@@ -9,6 +10,31 @@ import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
 const wx = { sunny: Sun, partly: CloudSun, cloudy: Cloud, rain: CloudRain, storm: CloudLightning } as const;
 const DURATIONS = ['5', '10', '15', '20'] as const;
 
+/** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
+function LiveGarden({ device }: { device: Device }) {
+  const { t, lang } = useT();
+  const s = device.state as { zones: { open: boolean | null }[]; batteryPct: number | null };
+  const dead = !!device.stale || device.availability !== 'online';
+  const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
+  const open = s.zones[0]?.open;
+  return (
+    <>
+      <PageHeader title={t('nav.garden')} action={<Pill tone={dead ? 'off' : open ? 'good' : 'neutral'}>{dead ? t('st.offline') : open ? t('garden.running') : t('state.idle')}</Pill>} />
+      <div className="grid grid-2">
+        <Card title={device.name}>
+          {device.stale && <p className="note">{t('live.stale')}: {at(device.syncedAt)}</p>}
+          <dl className="kv">
+            <dt>{t('garden.valve')}</dt><dd>{open == null ? t('st.unknown') : open ? t('garden.valveOpen') : t('garden.valveClosed')}</dd>
+            <dt>{t('garden.battery')}</dt><dd>{s.batteryPct != null ? `${s.batteryPct}%` : '—'}</dd>
+            <dt>{t('live.updated')}</dt><dd>{at(device.lastSeen)}</dd>
+          </dl>
+          <p className="note">{t('garden.startLocked')}</p>
+        </Card>
+      </div>
+    </>
+  );
+}
+
 export function Garden() {
   const { snapshot, stale } = useHome();
   const { t, lang } = useT();
@@ -17,6 +43,7 @@ export function Garden() {
   const send = useDeviceCommand(device ?? ({} as never));
   if (!snapshot) return null;
   if (!device) return <><PageHeader title={t('nav.garden')} /><p className="muted">{t('state.notConnected')}</p></>;
+  if (snapshot.appMode === 'live') return <LiveGarden device={device} />;
   const ir = stateOf<IrrigationState>(device);
   const running = ir.zones.filter((z) => z.remainingSec > 0);
   const weather = snapshot.weather;
