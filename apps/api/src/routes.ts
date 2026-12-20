@@ -10,6 +10,8 @@ import { AuthError, AuthService, type Principal } from './auth/service.js';
 import { newToken } from './auth/crypto.js';
 import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
+import { AdapterError } from './adapters/types.js';
+import { HaClient } from './integrations/homeassistant.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
 import type { HomeStore } from './store.js';
@@ -181,6 +183,25 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
        on conflict (home_id, id, account) do update set credentials_enc = excluded.credentials_enc, status = 'not_connected', connected_at = null, last_error = null`,
       [p.homeId, id, vault.encrypt(data as Record<string, string>)]);
     return { ok: true };
+  });
+  // Read-only look at what the gateway sees, so the owner can pick devices to import. Token stays on the server.
+  app.get('/api/integrations/homeassistant/entities', async (req) => {
+    const p = needUser(req, 'integrations.manage');
+    const url = process.env.HA_URL, token = process.env.HA_TOKEN;
+    if (!url || !token) throw new HttpError(503, 'ha_not_configured');
+    const upsert = (status: ProviderStatus, count: number, err: string | null) => db.query(
+      `insert into integrations (home_id, id, account, status, device_count, last_sync_at, last_error) values ($1, 'homeassistant', 'main', $2, $3, now(), $4)
+       on conflict (home_id, id, account) do update set status = $2, device_count = $3, last_sync_at = now(), last_error = $4`, [p.homeId, status, count, err]);
+    try {
+      const list = (await new HaClient(url, token).states()).filter((e) => !/^(sun|zone|person|conversation|tts|todo|update|event|button|number|select|persistent_notification|stt|ai_task)\./.test(e.entity_id));
+      await upsert('connected', list.length, null);
+      return list.map((e) => ({ id: e.entity_id, name: e.attributes.friendly_name ?? null, state: e.state, deviceClass: e.attributes.device_class ?? null,
+        unit: e.attributes.unit_of_measurement ?? null, updatedAt: e.last_updated }));
+    } catch (e) {
+      const code = e instanceof AdapterError ? e.code : 'upstream_error';
+      await upsert(code === 'auth_failed' ? 'auth_required' : 'error', 0, e instanceof Error ? e.message : 'error');
+      throw new HttpError(502, code);
+    }
   });
   // Disconnect: forgets credentials and synced state of this vendor. Devices in the vendor app are untouched.
   app.delete('/api/integrations/:id/credentials', async (req) => {
