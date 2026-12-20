@@ -14,6 +14,7 @@ import { migrate, openDb, type Db } from './db/index.js';
 import { MemberService } from './auth/members.js';
 import { HttpError, registerRoutes } from './routes.js';
 import { Vault } from './integrations/vault.js';
+import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
 import { registerAudit } from './audit.js';
@@ -49,8 +50,12 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     return reply.code(500).send({ error: 'internal_error' });
   });
 
+  const tuyaEnv = process.env;
+  const tuya = tuyaEnv.TUYA_ACCESS_ID && tuyaEnv.TUYA_ACCESS_SECRET && tuyaEnv.TUYA_DEVICE_ID
+    ? new TuyaClient({ accessId: tuyaEnv.TUYA_ACCESS_ID, accessSecret: tuyaEnv.TUYA_ACCESS_SECRET, uid: tuyaEnv.TUYA_UID ?? '', baseUrl: tuyaEnv.TUYA_BASE_URL ?? TUYA_HOSTS[0]! })
+    : null;
   const hub = opts.hub ?? (process.env.HA_URL && process.env.HA_TOKEN
-    ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
+    ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { tuya: tuya ? { status: () => tuya.deviceStatus(tuyaEnv.TUYA_DEVICE_ID!) } : undefined, wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
     : new LiveHub(null));
   app.addHook('onClose', async () => hub.stop());
   registerAudit(app, db);

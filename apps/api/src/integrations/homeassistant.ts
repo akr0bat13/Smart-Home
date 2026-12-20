@@ -99,7 +99,7 @@ export function mapWasher(all: HaEntity[]): Device | null {
 }
 
 /** Tuya sprinkler controller via the HA Tuya integration: one valve entity plus battery. Zones are exactly what the gateway exposes, nothing invented. */
-export function mapIrrigation(all: HaEntity[]): Device | null {
+export function mapIrrigation(all: HaEntity[], tuya: Record<string, unknown> | null = null): Device | null {
   const mine = all.filter((e) => e.entity_id.includes('sprinkler_controller'));
   const valve = mine.find((e) => /^(valve|switch)\./.test(e.entity_id));
   if (!valve) return null;
@@ -110,8 +110,31 @@ export function mapIrrigation(all: HaEntity[]): Device | null {
     id: 'homeassistant:irrigation', name: String(valve.attributes.friendly_name ?? 'Sprinkler Controller').replace(/\s+(Valve|Клапан)$/i, ''), manufacturer: 'Tuya', model: 'Sprinkler Controller',
     deviceType: 'irrigation', roomId: 'garden', integrationId: 'homeassistant', plannedIntegrationId: 'tuya', capabilities: [], isDemo: false,
     availability: online ? 'online' : 'offline', lastSeen: valve.last_changed ?? valve.last_updated, connectionType: 'cloud', stateAccuracy: online ? 'confirmed' : 'unknown',
-    state: { zones: [{ id: valve.entity_id, name: 'zone1', open: online ? open : null, remainingSec: 0, runMinutes: 0 }], batteryPct: num(battery), schedule: null, valveState: online ? valve.state : null },
+    state: {
+      zones: [{ id: valve.entity_id, name: 'zone1', open: online ? open : null, remainingSec: Number(tuya?.countdown_left ?? 0) * 60, runMinutes: Number(tuya?.countdown_1 ?? 0) }],
+      batteryPct: num(battery) ?? (typeof tuya?.battery_percentage === 'number' ? tuya.battery_percentage : null), schedule: null, valveState: online ? valve.state : null,
+      ...(tuya ? tuyaState(tuya) : {}),
+    },
   } as Device;
+}
+
+/** Tuya OpenAPI data points -> display state. Water values have scale 3 and are reported in litres (flow_unit_convert = l). */
+export function tuyaState(t: Record<string, unknown>) {
+  const L = (v: unknown) => (typeof v === 'number' ? v / 1000 : null);
+  return {
+    countdownMin: typeof t.countdown_1 === 'number' ? t.countdown_1 : null,
+    leftMin: typeof t.countdown_left === 'number' ? t.countdown_left : null,
+    workState: typeof t.work_state === 'string' ? t.work_state : null,
+    weatherDelay: typeof t.weather_delay === 'string' ? t.weather_delay : null,
+    weatherSwitch: typeof t.weather_switch === 'boolean' ? t.weather_switch : null,
+    scheduleEnabled: typeof t.switch_enabled === 'boolean' ? t.switch_enabled : null,
+    scheduleRaw: typeof t.normal_timer === 'string' ? t.normal_timer : null,
+    childLock: typeof t.child_lock === 'boolean' ? t.child_lock : null,
+    lastRunSec: typeof t.use_time_1 === 'number' ? t.use_time_1 : null,
+    lastRunLiters: L(t.one_current),
+    totalLiters: L(t.water_total),
+    flowLpm: L(t.water_current),
+  };
 }
 
 /** Entity ids the owner-approved fridge commands may write. Resolved on the server, never taken from the client. */

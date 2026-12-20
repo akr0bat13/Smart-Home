@@ -55,7 +55,12 @@ export class LiveHub extends EventEmitter {
   error: string | null = null;
   socketUp = false;
 
-  constructor(private client: HaClient | null, private opts: { wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
+  /** Optional Tuya OpenAPI feed for the irrigation controller: timer, schedule, weather delay, water use that HA does not expose. */
+  private tuya: Record<string, unknown> | null = null;
+  tuyaError: string | null = null;
+  private tuyaTimer: NodeJS.Timeout | null = null;
+  private tuyaBusy = false;
+  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
   get configured() { return !!this.client; }
   private now = () => (this.opts.now ?? Date.now)();
 
@@ -82,6 +87,7 @@ export class LiveHub extends EventEmitter {
 
   // --- WebSocket feed ---
   start() {
+    void this.pollTuya();
     if (!this.opts.wsUrl || this.stopped) return;
     const ws = (this.opts.socket ?? ((u: string) => new WebSocket(u) as unknown as Socket))(this.opts.wsUrl);
     this.ws = ws;
@@ -123,7 +129,25 @@ export class LiveHub extends EventEmitter {
     };
     ws.onclose = lost; ws.onerror = lost;
   }
-  stop() { this.stopped = true; if (this.timer) clearInterval(this.timer); this.ws?.close(); }
+  /** One status read; adaptive: 15 s while watering, 10 min otherwise. `poke()` reads at once (after a command or an HA event). */
+  async pollTuya() {
+    const src = this.opts.tuya;
+    if (!src || this.tuyaBusy || this.stopped) return;
+    this.tuyaBusy = true;
+    try {
+      this.tuya = Object.fromEntries((await src.status()).map((x) => [x.code, x.value]));
+      this.tuyaError = null;
+    } catch (e) { this.tuyaError = e instanceof Error ? e.message : 'failed'; this.tuya = null; }
+    this.tuyaBusy = false;
+    const active = this.tuya?.switch_1 === true || Number(this.tuya?.countdown_left) > 0;
+    if (this.tuyaTimer) clearTimeout(this.tuyaTimer);
+    this.tuyaTimer = setTimeout(() => void this.pollTuya(), active ? 15_000 : 600_000);
+    this.tuyaTimer.unref?.();
+    this.emitChanges(false);
+  }
+  poke() { void this.pollTuya(); }
+
+  stop() { this.stopped = true; if (this.tuyaTimer) clearTimeout(this.tuyaTimer); if (this.timer) clearInterval(this.timer); this.ws?.close(); }
 
   get entityList() { return [...this.entities.values()]; }
   get haClient() { return this.client; }
@@ -147,7 +171,7 @@ export class LiveHub extends EventEmitter {
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    return [mapFridge(all), mapWasher(all), mapIrrigation(all)].filter((d): d is Device => !!d)
+    return [mapFridge(all), mapWasher(all), mapIrrigation(all, this.tuya)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
   }
 
@@ -159,6 +183,8 @@ export class LiveHub extends EventEmitter {
       this.last.set(d.id, key);
       if (!same) {
         const before = this.prev.get(d.id); // first sight of a device is not an event
+        const valve = (x?: Device) => (x?.state as { valveState?: unknown } | undefined)?.valveState;
+        if (d.deviceType === 'irrigation' && before && valve(before) !== valve(d)) this.poke(); // valve moved: read timer and flow now
         if (before) for (const ev of diffEvents(before, d)) this.events.unshift({ ...ev, id: `ev${++this.seq}`, at: new Date(this.now()).toISOString(), read: false });
         this.events.length = Math.min(this.events.length, 50);
         this.prev.set(d.id, d);

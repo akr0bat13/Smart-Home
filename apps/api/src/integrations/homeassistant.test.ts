@@ -57,3 +57,12 @@ it('maps the Tuya sprinkler: one zone from the valve entity, battery separate, n
   expect((d?.state.zones as unknown[]).length).toBe(1);
   expect(mapIrrigation([])).toBeNull();
 });
+
+it('merges Tuya data points into the irrigation card with litres converted from scale 3', () => {
+  const d = mapIrrigation([
+    { entity_id: 'valve.x_sprinkler_controller_valve', state: 'closed', attributes: {}, last_updated: '2026-12-20T07:00:00Z' },
+  ], { countdown_1: 12, countdown_left: 5, one_current: 75226, water_total: 789253, switch_enabled: false });
+  const s = d!.state as { zones: { remainingSec: number }[]; totalLiters: number; lastRunLiters: number; scheduleEnabled: boolean; countdownMin: number };
+  expect(s.zones[0]!.remainingSec).toBe(300);
+  expect([s.totalLiters, s.lastRunLiters, s.scheduleEnabled, s.countdownMin]).toEqual([789.253, 75.226, false, 12]);
+});

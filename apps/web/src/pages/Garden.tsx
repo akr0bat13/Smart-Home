@@ -13,7 +13,8 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 /** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
 function LiveGarden({ device }: { device: Device }) {
   const { t, lang } = useT();
-  const s = device.state as { zones: { open: boolean | null }[]; batteryPct: number | null };
+  const s = device.state as { zones: { open: boolean | null }[]; batteryPct: number | null; countdownMin?: number | null; leftMin?: number | null; weatherDelay?: string | null; weatherSwitch?: boolean | null; scheduleEnabled?: boolean | null; lastRunSec?: number | null; lastRunLiters?: number | null; totalLiters?: number | null; flowLpm?: number | null };
+  const l = (v?: number | null) => (v == null ? '—' : `${v.toFixed(1)} ${t('unit.l')}`);
   const dead = !!device.stale || device.availability !== 'online';
   const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
   const open = s.zones[0]?.open;
@@ -26,10 +27,29 @@ function LiveGarden({ device }: { device: Device }) {
           <dl className="kv">
             <dt>{t('garden.valve')}</dt><dd>{open == null ? t('st.unknown') : open ? t('garden.valveOpen') : t('garden.valveClosed')}</dd>
             <dt>{t('garden.battery')}</dt><dd>{s.batteryPct != null ? `${s.batteryPct}%` : '—'}</dd>
+            {s.countdownMin != null && <><dt>{t('garden.timerSet')}</dt><dd>{s.countdownMin} {t('unit.min')}</dd></>}
+            {open && s.leftMin != null && <><dt>{t('garden.remaining')}</dt><dd>{s.leftMin} {t('unit.min')}</dd></>}
+            {open && s.flowLpm != null && <><dt>{t('garden.flow')}</dt><dd>{s.flowLpm.toFixed(1)} {t('unit.lpm')}</dd></>}
             <dt>{t('live.updated')}</dt><dd>{at(device.lastSeen)}</dd>
           </dl>
           <p className="note">{t('garden.startLocked')}</p>
         </Card>
+        {s.totalLiters != null && (
+          <Card title={t('garden.water')}>
+            <dl className="kv">
+              <dt>{t('garden.lastRun')}</dt><dd>{s.lastRunSec != null ? `${Math.round(s.lastRunSec / 60)} ${t('unit.min')} · ${l(s.lastRunLiters)}` : '—'}</dd>
+              <dt>{t('garden.total')}</dt><dd>{l(s.totalLiters)}</dd>
+            </dl>
+          </Card>
+        )}
+        {s.weatherSwitch != null && (
+          <Card title={t('garden.weatherCtl')}>
+            <dl className="kv">
+              <dt>{t('garden.tuyaWeather')}</dt><dd>{s.weatherSwitch ? t('garden.on') : t('garden.off')}</dd>
+              <dt>{t('garden.schedule')}</dt><dd>{s.scheduleEnabled ? t('garden.on') : t('garden.off')}</dd>
+            </dl>
+          </Card>
+        )}
       </div>
     </>
   );

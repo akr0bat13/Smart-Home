@@ -71,6 +71,8 @@ export class TuyaClient {
     return Object.fromEntries(rows);
   }
 
+  deviceStatus = (id: string) => this.call<{ code: string; value: unknown }[]>(`/v1.0/devices/${encodeURIComponent(id)}/status`);
+
   ping = async () => { await this.accessToken(); };
   async devices(): Promise<TuyaDevice[]> { return this.call<TuyaDevice[]>(`/v1.0/users/${encodeURIComponent(this.cfg.uid)}/devices`, true); }
 }
