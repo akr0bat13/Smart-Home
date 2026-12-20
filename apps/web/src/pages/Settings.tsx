@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -17,6 +17,7 @@ export function Settings() {
   const [liveMsg, setLiveMsg] = useState(false);
   const { user } = useSession();
   const qc = useQueryClient();
+  const caps = useQuery({ queryKey: ['caps'], queryFn: api.capabilities, enabled: user?.role === 'owner' && snapshot?.appMode === 'live' });
   if (!snapshot) return null;
   const setMode = (m: 'demo' | 'live') => api.setMode(m).then((s) => qc.setQueryData(['snapshot'], s)).catch((e) => e instanceof ApiError && setLiveMsg(true));
 
@@ -56,6 +57,17 @@ export function Settings() {
           <p className="muted">{liveMsg ? t('settings.liveRefused') : snapshot.appMode === 'live' ? t('settings.liveOn') : t('settings.liveHint')}</p>
           {snapshot.appMode === 'demo' && <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>}
         </Card>
+        {caps.data && (
+          <Card title={t('cap.title')}>
+            {caps.data.locked && <p className="muted">{t('cap.locked')}</p>}
+            {caps.data.all.map((c) => (
+              <div className="ctl-row" key={c}><span className="ctl-label">{t(`cap.${c}`)}</span>
+                <Toggle label={t(`cap.${c}`)} checked={caps.data.enabled.includes(c)} disabled={caps.data.locked}
+                  onChange={(on) => void api.setCapability(c, on).then((d) => qc.setQueryData(['caps'], d)).then(() => qc.invalidateQueries({ queryKey: ['snapshot'] }))} /></div>
+            ))}
+            <p className="muted">{t('cap.hint')}</p>
+          </Card>
+        )}
         <Card title={t('settings.ecosystems')} className="span-all">
           <ul className="list">
             {snapshot.integrations.map((i) => (

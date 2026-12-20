@@ -13,7 +13,7 @@ import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
-import { enabledGroups, groupOf, liveCommandSchema, runLiveCommand } from './live/commands.js';
+import { CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
@@ -75,7 +75,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       energy: null, weather: null, security: null, automations: [],
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
-      liveCommands: [...enabledGroups()],
+      liveCommands: await enabledCapabilities(db, req.principal!.homeId),
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
     }, who(req), false);
   };
@@ -108,13 +108,30 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     const p = realUser(req);
     if (p.mode !== 'live') throw new HttpError(409, 'not_live');
     const cmd = liveCommandSchema.parse(req.body);
-    if (!enabledGroups().has(groupOf(cmd))) throw new AuthError('forbidden', 'real commands for this device group are disabled');
+    const cap = capabilityOf(cmd);
+    if (!(await enabledCapabilities(db, p.homeId)).includes(cap)) throw new AuthError('forbidden', 'this real-device function is not enabled by the owner');
+    need(req, cap);
     await hub.refresh();
     const { id } = z.object({ id: z.string().min(1).max(60) }).parse(req.params);
     const device = hub.devices().find((d) => d.id === id);
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
     const status = await runLiveCommand(hub, device, cmd);
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
+  });
+
+  // Owner approves confirmed functions in the app; the global lock (env) overrides everything.
+  app.get('/api/live/capabilities', async (req) => {
+    const p = needUser(req, 'integrations.manage');
+    return { locked: globalLock(), all: CAPABILITIES, enabled: await enabledCapabilities(db, p.homeId, false) };
+  });
+  app.put('/api/live/capabilities/:cap', async (req) => {
+    const p = needUser(req, 'integrations.manage');
+    if (p.role !== 'owner') throw new AuthError('forbidden', 'only the owner can enable real-device functions');
+    const { cap } = z.object({ cap: z.enum(CAPABILITIES) }).parse(req.params);
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    await db.query(`insert into live_capabilities (home_id, capability, enabled, updated_by) values ($1,$2,$3,$4)
+      on conflict (home_id, capability) do update set enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = now()`, [p.homeId, cap, enabled, p.userId]);
+    return { locked: globalLock(), all: CAPABILITIES, enabled: await enabledCapabilities(db, p.homeId, false) };
   });
 
   app.post('/api/mode', async (req, reply) => {

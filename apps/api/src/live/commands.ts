@@ -2,11 +2,13 @@ import { z } from 'zod';
 import type { Device } from '@smart-home/shared';
 import { AdapterError } from '../adapters/types.js';
 import { fridgeTargets } from '../integrations/homeassistant.js';
+import type { Db } from '../db/index.js';
 import type { LiveHub } from './hub.js';
 
 /**
  * Explicit allowlist of real commands. There is no generic "call any HA service" path.
- * Each group is OFF until the owner lists it in the LIVE_COMMANDS variable (e.g. LIVE_COMMANDS=fridge).
+ * Each capability is OFF until the owner enables it in the app (table live_capabilities).
+ * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
  * Not implemented on purpose: washer start / stop / pause, irrigation (waiting for separate approval).
  */
 export const liveCommandSchema = z.discriminatedUnion('type', [
@@ -16,9 +18,18 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
-export const enabledGroups = (env = process.env.LIVE_COMMANDS) => new Set((env ?? '').split(',').map((x) => x.trim()).filter(Boolean));
-const GROUP: Record<LiveCommand['type'], string> = { fridge_target: 'fridge', fridge_mode: 'fridge' };
-export const groupOf = (c: LiveCommand) => GROUP[c.type];
+/** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode'] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+const CAP: Record<LiveCommand['type'], Capability> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode' };
+export const capabilityOf = (c: LiveCommand) => CAP[c.type];
+export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
+
+export async function enabledCapabilities(db: Db, homeId: string, lock = globalLock()): Promise<Capability[]> {
+  if (lock) return [];
+  const rows = await db.query<{ capability: Capability }>('select capability from live_capabilities where home_id = $1 and enabled', [homeId]);
+  return rows.map((r) => r.capability).filter((c) => CAPABILITIES.includes(c));
+}
 
 const inFlight = new Set<string>();
 

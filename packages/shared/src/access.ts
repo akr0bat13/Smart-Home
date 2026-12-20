@@ -11,6 +11,9 @@ export const PERMISSIONS = {
   'appliances.view': { group: 'appliances' }, 'appliances.control': { group: 'appliances' },
   'energy.view': { group: 'energy' },
   'irrigation.view': { group: 'irrigation' }, 'irrigation.control': { group: 'irrigation' }, 'irrigation.configure': { group: 'irrigation' },
+  'irrigation.start': { group: 'irrigation' }, 'irrigation.stop': { group: 'irrigation' }, 'irrigation.schedule': { group: 'irrigation' },
+  'fridge.temperature': { group: 'appliances' }, 'fridge.mode': { group: 'appliances' },
+  'washer.settings': { group: 'appliances' }, 'washer.start': { group: 'appliances', sensitive: true }, 'washer.delay': { group: 'appliances', sensitive: true },
   'sensors.view': { group: 'security' },
   'cameras.view': { group: 'security', sensitive: true }, 'cameras.control': { group: 'security', sensitive: true },
   'security.view': { group: 'security', sensitive: true }, 'security.arm': { group: 'security', sensitive: true },
@@ -38,10 +41,11 @@ export const ROLE_DEFAULTS: Record<Role, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: [
     ...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.configure',
+    'irrigation.start', 'irrigation.stop', 'irrigation.schedule', 'fridge.temperature', 'fridge.mode', 'washer.settings',
     'automations.view', 'automations.execute', 'automations.manage', 'rooms.manage', 'devices.manage', 'settings.manage',
     'integrations.view', 'integrations.manage',
   ],
-  family: [...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'automations.view', 'automations.execute'],
+  family: [...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.stop', 'fridge.temperature', 'fridge.mode', 'automations.view', 'automations.execute'],
   guest: ['lighting.view', 'lighting.control', 'climate.view', 'climate.control'],
   viewer: viewAll,
 };

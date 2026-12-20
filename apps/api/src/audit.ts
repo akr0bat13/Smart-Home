@@ -12,7 +12,7 @@ const ACTIONS: Record<string, string> = {
   'POST /api/security/arm': 'security.arm', 'POST /api/security/disarm': 'security.disarm', 'POST /api/security/siren': 'security.siren',
   'PATCH /api/automations/:id': 'automation.toggle', 'POST /api/automations/:id/run': 'automation.run',
   'PUT /api/integrations/:id/credentials': 'integration.credentials', 'DELETE /api/integrations/:id/credentials': 'integration.remove',
-  'POST /api/live/devices/:id/commands': 'live.command', 'POST /api/mode': 'mode.switch', 'POST /api/demo/reset': 'demo.reset',
+  'POST /api/live/devices/:id/commands': 'live.command', 'POST /api/mode': 'mode.switch', 'PUT /api/live/capabilities/:cap': 'live.capability', 'POST /api/demo/reset': 'demo.reset',
   'PATCH /api/members/:id': 'member.update', 'POST /api/members/:id/block': 'member.block', 'POST /api/members/:id/unblock': 'member.unblock',
   'DELETE /api/members/:id': 'member.revoke', 'POST /api/members/:id/reset-link': 'member.resetLink',
   'POST /api/invitations': 'invite.create', 'DELETE /api/invitations/:id': 'invite.revoke',

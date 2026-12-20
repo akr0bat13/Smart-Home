@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { enabledGroups, liveCommandSchema, runLiveCommand } from './commands.js';
+import { enabledCapabilities, liveCommandSchema, runLiveCommand } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -14,9 +14,13 @@ function setup(applies: boolean) {
   return { hub, calls, device: hub.devices().find((d) => d.deviceType === 'fridge')! };
 }
 
-it('groups are off unless the owner lists them', () => {
-  expect([...enabledGroups(undefined)]).toEqual([]);
-  expect(enabledGroups('fridge, irrigation').has('fridge')).toBe(true);
+it('capabilities are off until the owner enables them; the global lock overrides', async () => {
+  const rows: { capability: string }[] = [];
+  const db = { query: async () => rows } as never;
+  expect(await enabledCapabilities(db, 'h', false)).toEqual([]);
+  rows.push({ capability: 'fridge.temperature' }, { capability: 'bogus' });
+  expect(await enabledCapabilities(db, 'h', false)).toEqual(['fridge.temperature']);
+  expect(await enabledCapabilities(db, 'h', true)).toEqual([]);
 });
 
 it('rejects commands outside the allowlist and the device limits, sends nothing', async () => {

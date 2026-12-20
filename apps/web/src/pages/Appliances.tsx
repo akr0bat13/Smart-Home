@@ -22,7 +22,7 @@ function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
   const { snapshot } = useHome();
   const [note, setNote] = useState<{ id: string; text: string } | null>(null);
   const canControl = (snapshot?.access.permissions ?? []).includes('appliances.control');
-  const fridgeOn = canControl && (snapshot?.liveCommands ?? []).includes('fridge');
+  const fridgeOn = canControl && (snapshot?.liveCommands ?? []).includes('fridge.temperature');
   const label = (v: unknown) => (v == null ? t('st.unknown') : statusKey(v) === 'st.unknown' ? <>{t('st.unknown')}<small className="muted"> ({t('st.code')}: {String(v)})</small></> : t(statusKey(v)));
   // Faults carry the manufacturer's own text (with the error code); only "No faults" is translated.
   const fault = (v: unknown) => (v == null ? t('st.unknown') : v === 'No Faults' ? t('st.noFaults') : String(v));
