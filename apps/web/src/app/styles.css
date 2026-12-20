@@ -243,14 +243,15 @@ progress { width: 100%; }
 select { appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 52%, calc(100% - 12px) 52%; background-size: 6px 6px; background-repeat: no-repeat; color: var(--ink); width: 100%; }
 select:disabled, input:disabled { opacity: .5; }
 select:focus-visible, input:focus-visible { border-color: var(--accent); }
-.numfield { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.numfield { display: flex; width: 100%; align-items: center; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .numfield:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .numfield[data-invalid='true'] { border-color: var(--bad, #d0453b); }
 .numfield[data-disabled='true'] { opacity: .5; }
-.numfield button { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 22px; line-height: 1; }
+.numfield button { flex: none; width: 52px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 22px; line-height: 1; }
 .numfield button:disabled { opacity: .35; }
-.numfield input { width: 56px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: center; font: 600 20px var(--font); font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.numfield-mid { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+.numfield input { width: 4ch; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: center; font: 600 20px var(--font); font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
 .numfield input::-webkit-outer-spin-button, .numfield input::-webkit-inner-spin-button { appearance: none; margin: 0; }
-.numfield .unit { padding-right: 12px; color: var(--muted); }
+.numfield .unit { color: var(--muted); }
 .field-hint { font-size: 13px; color: var(--muted); }
 .field-hint[data-invalid='true'] { color: var(--bad, #d0453b); }

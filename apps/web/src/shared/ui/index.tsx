@@ -69,9 +69,11 @@ export function NumberField({ value, min, max, step = 1, unit, onChange, label, 
   return (
     <div className="numfield" data-invalid={bad} data-disabled={!!disabled} role="group" aria-label={label}>
       <button type="button" aria-label="−" disabled={disabled || (n !== null && n <= min)} onClick={() => onChange(String(Math.max(min, (n ?? min) - step)))}>−</button>
-      <input inputMode="numeric" pattern="[0-9]*" value={value} disabled={disabled} aria-label={label} aria-invalid={bad}
-        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))} />
-      <span className="unit">{unit}</span>
+      <span className="numfield-mid">
+        <input inputMode="numeric" pattern="[0-9]*" value={value} disabled={disabled} aria-label={label} aria-invalid={bad}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        <span className="unit">{unit}</span>
+      </span>
       <button type="button" aria-label="+" disabled={disabled || (n !== null && n >= max)} onClick={() => onChange(String(Math.min(max, (n ?? min - step) + step)))}>+</button>
     </div>
   );
