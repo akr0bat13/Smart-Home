@@ -66,6 +66,11 @@ export const api = {
   audit: (q: { before?: number; limit: number; result?: string }) => request<AuditRow[]>(`/audit?${new URLSearchParams({ limit: String(q.limit), ...(q.before ? { before: String(q.before) } : {}), ...(q.result ? { result: q.result } : {}) })}`),
   liveCommand: (id: string, cmd: object) => request<{ status: string }>(`/live/devices/${encodeURIComponent(id)}/commands`, 'POST', cmd),
   irrigationConsumption: () => request<{ days: { day: string; liters: number; coveredFrom: number; complete: boolean }[]; unattributed: { from: number; to: number; liters: number }[]; resets: number; firstAt: number | null; latest: { at: number; total: number } | null }>('/live/irrigation/consumption'),
+  irrigationSchedules: () => request<SchedulesData>('/live/irrigation/schedules'),
+  createSchedule: (b: ScheduleBody) => request<{ id: string }>('/live/irrigation/schedules', 'POST', b),
+  updateSchedule: (id: string, b: Partial<ScheduleBody> & { enabled?: boolean }) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'PATCH', b),
+  deleteSchedule: (id: string) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'DELETE'),
+  saveAutomationSettings: (b: AutoSettings) => request<AutoSettings>('/live/irrigation/automation-settings', 'PUT', b),
   irrigationHistory: () => request<{ runs: { started_at: string | null; ended_at: string; duration_sec: number | null; liters: number | null; liters_quality?: string; observation?: string; source: string }[]; days: { day: string; runs: number; liters: number; measured: number; seconds: number }[]; since: string | null }>('/live/irrigation/history'),
   liveWeather: () => request<{ available: boolean; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string };
     hourly: { datetime: string; temperature?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[]; daily: { datetime: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[] }>('/live/weather'),
@@ -73,3 +78,11 @@ export const api = {
   setCapability: (cap: string, enabled: boolean) => request<{ locked: boolean; all: string[]; enabled: string[] }>(`/live/capabilities/${cap}`, 'PUT', { enabled }),
   setMode: (mode: 'demo' | 'live') => request<Snapshot>('/mode', 'POST', { mode }),
 };
+
+export interface ScheduleBody { name: string; startTime: string; minutes: number; days: number[]; onceDate: string | null; weather: boolean }
+export interface AutoSettings { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number }
+export interface SchedulesData {
+  schedules: { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; next: string | null; source: string }[];
+  runs: { schedule_id: string | null; schedule_name: string; planned_for: string; result: string; detail: string | null; minutes: number | null }[];
+  settings: AutoSettings; maxMinutes: number; timezone: string;
+}

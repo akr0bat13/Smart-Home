@@ -7,6 +7,7 @@ import { api, ApiError } from '../shared/api/client';
 import { useDeviceCommand, useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp, fmtWeekday, mmss } from '../shared/lib/format';
+import { IrrigationSchedule } from '../widgets/IrrigationSchedule';
 import { Card, NumberField, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
 
 const wx = { sunny: Sun, partly: CloudSun, cloudy: Cloud, rain: CloudRain, storm: CloudLightning } as const;
@@ -74,7 +75,7 @@ function HistoryCard({ data }: { data: Hist }) {
           <ul className="list">
             {runs.slice(0, 10).map((r) => (
               <li key={r.ended_at} className="list-row"><div><strong>{new Date(r.ended_at).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })}</strong>
-                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? t('garden.waterUnknown') : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : 'garden.srcUnknown')}{r.observation === 'partial' && ` · ${t('garden.partialObs')}`}</p></div></li>
+                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? t('garden.waterUnknown') : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : r.source === 'schedule' ? 'garden.srcSchedule' : 'garden.srcUnknown')}{r.observation === 'partial' && ` · ${t('garden.partialObs')}`}</p></div></li>
             ))}
           </ul>
         </>
@@ -206,6 +207,7 @@ function LiveGarden({ device }: { device: Device }) {
           </Card>
         )}
         <WeatherCard />
+        <IrrigationSchedule />
         {cons.data && <WaterUseCard data={cons.data} />}
         {hist.data && <HistoryCard data={hist.data} />}
       </div>
