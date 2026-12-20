@@ -14,7 +14,7 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 /** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
 function LiveGarden({ device }: { device: Device }) {
   const { t, lang } = useT();
-  const s = device.state as { zones: { open: boolean | null }[]; batteryPct: number | null; countdownMin?: number | null; leftMin?: number | null; weatherDelay?: string | null; weatherSwitch?: boolean | null; scheduleEnabled?: boolean | null; lastRunSec?: number | null; lastRunLiters?: number | null; totalLiters?: number | null; flowLpm?: number | null };
+  const s = device.state as { zones: { open: boolean | null }[]; batteryPct: number | null; countdownMin?: number | null; leftMin?: number | null; weatherDelay?: string | null; weatherSwitch?: boolean | null; scheduleEnabled?: boolean | null; lastRunSec?: number | null; lastRunLiters?: number | null; totalLiters?: number | null; flowLpm?: number | null; conflict?: boolean };
   const l = (v?: number | null) => (v == null ? '—' : `${v.toFixed(1)} ${t('unit.l')}`);
   const dead = !!device.stale || device.availability !== 'online';
   const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
@@ -22,10 +22,10 @@ function LiveGarden({ device }: { device: Device }) {
   const { snapshot } = useHome();
   const perms = snapshot?.access.permissions ?? [];
   const canStop = perms.includes('irrigation.stop');
-  const canDuration = perms.includes('irrigation.configure') && (snapshot?.liveCommands ?? []).includes('irrigation.duration');
+  const canDuration = perms.includes('irrigation.duration') && (snapshot?.liveCommands ?? []).includes('irrigation.duration');
   const canStart = perms.includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
   const [note, setNote] = useState('');
-  const [mins, setMins] = useState('10');
+  const [mins, setMins] = useState('2');
   const send = async (cmd: object) => {
     setNote(t('live.pending'));
     try { await api.liveCommand(device.id, cmd); setNote(t('live.confirmed')); }
@@ -42,6 +42,8 @@ function LiveGarden({ device }: { device: Device }) {
             <dt>{t('garden.battery')}</dt><dd>{s.batteryPct != null ? `${s.batteryPct}%` : '—'}</dd>
             {s.countdownMin != null && <><dt>{t('garden.timerSet')}</dt><dd>{s.countdownMin} {t('unit.min')}</dd></>}
             {open && s.leftMin != null && <><dt>{t('garden.remaining')}</dt><dd>{s.leftMin} {t('unit.min')}</dd></>}
+            {open && <><dt>{t('garden.running')}</dt><dd><progress max={s.countdownMin || 1} value={(s.countdownMin || 1) - (s.leftMin ?? 0)} aria-label={t('garden.running')} /></dd></>}
+            {s.conflict && <><dt>{t('garden.valve')}</dt><dd>{t('garden.conflict')}</dd></>}
             {open && s.flowLpm != null && <><dt>{t('garden.flow')}</dt><dd>{s.flowLpm.toFixed(1)} {t('unit.lpm')}</dd></>}
             <dt>{t('live.updated')}</dt><dd>{at(device.lastSeen)}</dd>
           </dl>
@@ -49,10 +51,10 @@ function LiveGarden({ device }: { device: Device }) {
           {(canDuration || canStart) && (
             <div className="ctl-row"><span className="ctl-label">{t('garden.duration')}</span>
               <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); if (!canStart) void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
-                options={['1', '5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
+                options={['2', '5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
             </div>
           )}
-          {canStart && open === false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')} · {mins} {t('unit.min')}</button>}
+          {canStart && open === false && <button type="button" className="btn btn-lg" disabled={dead} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')} · {mins} {t('unit.min')}</button>}
           {note && <p className="muted">{note}</p>}
           {!canStart && <p className="note">{t('garden.startLocked')}</p>}
         </Card>

@@ -27,7 +27,7 @@ export type Capability = (typeof CAPABILITIES)[number];
 const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand) => CAP[c.type];
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.configure' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -94,10 +94,13 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
   if (!t || valve !== 'closed') throw new AdapterError('invalid_state', 'valve state is unknown or not closed');
   if (t.switch_1 !== false || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', 'irrigation is already running');
   if (t.child_lock === true) throw new AdapterError('invalid_state', 'child lock is on');
-  const running = (s: Record<string, unknown>) => s.switch_1 === true && s.countdown_1 === minutes && Number(s.countdown_left) > 0;
+  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => undefined);
+  // 1) write the duration and read it back; the valve is not touched unless the controller confirms it
+  if (!(await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }], (x) => x.countdown_1 === minutes, confirmMs))) throw new AdapterError('upstream_error', 'duration was not confirmed, valve not opened');
+  // 2) open; confirmed only with the controller's own countdown running, otherwise close again at once
   let ok: boolean;
-  try { ok = await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }, { code: 'switch_1', value: true }], running, Math.max(confirmMs, 20_000)); }
-  catch (e) { await hub.tuyaCommand([{ code: 'switch_1', value: false }], (s) => s.switch_1 === false, confirmMs).catch(() => undefined); throw e; }
-  if (!ok) { await hub.tuyaCommand([{ code: 'switch_1', value: false }], (s) => s.switch_1 === false, confirmMs).catch(() => undefined); return 'timeout'; }
+  try { ok = await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => x.switch_1 === true && Number(x.countdown_left) > 0, Math.max(confirmMs, 20_000)); }
+  catch (e) { await stop(); throw e; }
+  if (!ok) { await stop(); return 'timeout'; }
   return 'confirmed';
 }

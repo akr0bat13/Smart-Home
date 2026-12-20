@@ -105,14 +105,17 @@ export function mapIrrigation(all: HaEntity[], tuya: Record<string, unknown> | n
   if (!valve) return null;
   const battery = mine.find((e) => e.entity_id.startsWith('sensor.') && e.attributes.device_class === 'battery');
   const online = !OFFLINE.has(valve.state);
-  const open = valve.state === 'open' || valve.state === 'on';
+  let open: boolean | null = valve.state === 'open' || valve.state === 'on';
+  // HA and Tuya must agree; otherwise the state is undefined and a new start is refused.
+  const conflict = online && typeof tuya?.switch_1 === 'boolean' && tuya.switch_1 !== open;
+  if (conflict) open = null;
   return {
     id: 'homeassistant:irrigation', name: String(valve.attributes.friendly_name ?? 'Sprinkler Controller').replace(/\s+(Valve|Клапан)$/i, ''), manufacturer: 'Tuya', model: 'Sprinkler Controller',
     deviceType: 'irrigation', roomId: 'garden', integrationId: 'homeassistant', plannedIntegrationId: 'tuya', capabilities: [], isDemo: false,
     availability: online ? 'online' : 'offline', lastSeen: valve.last_changed ?? valve.last_updated, connectionType: 'cloud', stateAccuracy: online ? 'confirmed' : 'unknown',
     state: {
       zones: [{ id: valve.entity_id, name: 'zone1', open: online ? open : null, remainingSec: Number(tuya?.countdown_left ?? 0) * 60, runMinutes: Number(tuya?.countdown_1 ?? 0) }],
-      batteryPct: num(battery) ?? (typeof tuya?.battery_percentage === 'number' ? tuya.battery_percentage : null), schedule: null, valveState: online ? valve.state : null,
+      batteryPct: num(battery) ?? (typeof tuya?.battery_percentage === 'number' ? tuya.battery_percentage : null), schedule: null, valveState: online && !conflict ? valve.state : null, conflict,
       ...(tuya ? tuyaState(tuya) : {}),
     },
   } as Device;

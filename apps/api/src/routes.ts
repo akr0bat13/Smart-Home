@@ -110,7 +110,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     if (p.mode !== 'live') throw new HttpError(409, 'not_live');
     const cmd = liveCommandSchema.parse(req.body);
     const cap = capabilityOf(cmd);
-    if (globalLock()) throw new AuthError('forbidden', 'real commands are locked');
+    if (globalLock() && cmd.type !== 'irrigation_stop') throw new AuthError('forbidden', 'real commands are locked'); // closing the valve is never blocked
     if (cap && !(await enabledCapabilities(db, p.homeId)).includes(cap)) throw new AuthError('forbidden', 'this real-device function is not enabled by the owner');
     need(req, permissionOf(cmd));
     await hub.refresh();

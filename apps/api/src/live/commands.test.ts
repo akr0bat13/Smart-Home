@@ -86,7 +86,7 @@ it('irrigation start: writes duration then opens, confirmed only with the device
   const r = irrigationRig(true);
   await r.hub.pollTuya();
   expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).toBe('confirmed');
-  expect(r.sent).toEqual([[{ code: 'countdown_1', value: 2 }, { code: 'switch_1', value: true }]]);
+  expect(r.sent).toEqual([[{ code: 'countdown_1', value: 2 }], [{ code: 'switch_1', value: true }]]); // duration first, confirmed, then open
   await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).rejects.toThrow(/closed|already/); // duplicate start refused
   await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 999 }, 4000)).rejects.toThrow(/1\.\./);
   r.hub.stop();
