@@ -13,6 +13,7 @@ import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
+import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
@@ -120,6 +121,25 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
   });
 
   // Owner approves confirmed functions in the app; the global lock (env) overrides everything.
+  // Owner-only, read-only Tuya OpenAPI check: auth, region, device spec and status. Never returns keys or local_key.
+  app.get('/api/integrations/tuya/diagnostics', async (req) => {
+    needUser(req, 'integrations.manage');
+    const e = process.env;
+    const have = { TUYA_ACCESS_ID: !!e.TUYA_ACCESS_ID, TUYA_ACCESS_SECRET: !!e.TUYA_ACCESS_SECRET, TUYA_UID: !!e.TUYA_UID, TUYA_DEVICE_ID: !!e.TUYA_DEVICE_ID };
+    if (!Object.values(have).every(Boolean)) return { variables: have, ok: false };
+    const hosts = e.TUYA_BASE_URL ? [e.TUYA_BASE_URL] : TUYA_HOSTS;
+    const tried: { host: string; error: string }[] = [];
+    for (const host of hosts) {
+      const client = new TuyaClient({ accessId: e.TUYA_ACCESS_ID!, accessSecret: e.TUYA_ACCESS_SECRET!, uid: e.TUYA_UID!, baseUrl: host });
+      try { await client.ping(); } catch (err) { tried.push({ host: new URL(host).host, error: err instanceof Error ? err.message : 'failed' }); continue; }
+      const probe = await client.probe(e.TUYA_DEVICE_ID!);
+      let list: unknown;
+      try { list = (await client.devices()).map((d) => ({ category: d.category, product_name: d.product_name, online: d.online, isTarget: d.id === e.TUYA_DEVICE_ID })); } catch (err) { list = { error: err instanceof Error ? err.message : 'failed' }; }
+      return { variables: have, ok: true, host: new URL(host).host, tried, devices: list, probe };
+    }
+    return { variables: have, ok: false, tried };
+  });
+
   app.get('/api/live/capabilities', async (req) => {
     const p = needUser(req, 'integrations.manage');
     return { locked: globalLock(), all: CAPABILITIES, enabled: await enabledCapabilities(db, p.homeId, false) };

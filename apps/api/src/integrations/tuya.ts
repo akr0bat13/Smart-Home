@@ -4,6 +4,9 @@ import {
   AdapterError, type AdapterHealth, type CommandResult, type IntegrationAdapter,
 } from '../adapters/types.js';
 
+/** Known Tuya data centers; used only to find the right one when TUYA_BASE_URL is not set. */
+export const TUYA_HOSTS = ['https://openapi-sg.iotbing.com', 'https://openapi.tuyaeu.com', 'https://openapi.tuyaus.com', 'https://openapi.tuyacn.com', 'https://openapi.tuyain.com'];
+
 export interface TuyaConfig { accessId: string; accessSecret: string; baseUrl: string; uid: string }
 interface TuyaReply<T> { success: boolean; result: T; code?: number; msg?: string }
 interface TuyaDevice { id: string; name: string; category: string; product_name?: string; online: boolean; status?: { code: string; value: unknown }[]; update_time?: number }
@@ -20,7 +23,7 @@ export class TuyaClient {
     return createHmac('sha256', this.cfg.accessSecret).update(this.cfg.accessId + token + t + nonce + stringToSign).digest('hex').toUpperCase();
   }
 
-  private async call<T>(path: string, withToken: boolean): Promise<T> {
+  async call<T>(path: string, withToken = true): Promise<T> {
     const t = String(this.now()), nonce = randomUUID();
     const token = withToken ? await this.accessToken() : '';
     let res: Response;
@@ -48,6 +51,24 @@ export class TuyaClient {
     const r = await this.call<{ access_token: string; expire_time: number }>('/v1.0/token?grant_type=1', false);
     this.token = { value: r.access_token, expiresAt: this.now() + r.expire_time * 1000 };
     return this.token.value;
+  }
+
+  /** Read-only spec/status probes for one device. local_key and other secrets are never returned. */
+  async probe(deviceId: string) {
+    const id = encodeURIComponent(deviceId);
+    const step = async <T>(name: string, path: string, pick: (r: T) => unknown) => {
+      try { return [name, { ok: true, data: pick(await this.call<T>(path)) }] as const; }
+      catch (e) { return [name, { ok: false, error: e instanceof Error ? e.message : 'failed' }] as const; }
+    };
+    const rows = await Promise.all([
+      step<Record<string, unknown>>('info', `/v1.0/devices/${id}`, (r) => ({ category: r.category, product_name: r.product_name, online: r.online, time_zone: r.time_zone, status: r.status })),
+      step<unknown>('specifications', `/v1.0/devices/${id}/specifications`, (r) => r),
+      step<unknown>('status', `/v1.0/devices/${id}/status`, (r) => r),
+      step<unknown>('functions', `/v1.0/devices/${id}/functions`, (r) => r),
+      step<unknown>('thing_model', `/v2.0/cloud/thing/${id}/model`, (r) => r),
+      step<unknown>('properties', `/v2.0/cloud/thing/${id}/shadow/properties`, (r) => r),
+    ]);
+    return Object.fromEntries(rows);
   }
 
   ping = async () => { await this.accessToken(); };
