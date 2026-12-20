@@ -3,11 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { app, sandboxes } = await buildApp({
+const { app, sandboxes, hub } = await buildApp({
   logger: true,
   webDir: path.resolve(here, '../../web/dist'),
   devOrigin: process.env.NODE_ENV === 'production' ? undefined : (process.env.DEV_WEB_ORIGIN ?? 'http://localhost:5173'),
 });
+
+hub.start();
 
 const TICK_SEC = 5;
 setInterval(() => sandboxes.tick(TICK_SEC), TICK_SEC * 1000).unref();

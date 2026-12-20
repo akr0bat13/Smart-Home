@@ -4,6 +4,7 @@ import {
   userSettingsSchema, acceptInviteSchema, appModeSchema, canControlDevice, canSeeDevice, can, commandSchema, deviceRoomSchema, effectivePermissions, enabledSchema,
   homeModeSchema, inviteSchema, memberUpdateSchema, resetPasswordSchema, roomNameSchema, sirenSchema, type Permission, type ProviderConnection, type ProviderStatus,
 } from '@smart-home/shared';
+import type { Device } from '@smart-home/shared';
 import { demoVisitor, filterSnapshot } from './access/filter.js';
 import { MemberService } from './auth/members.js';
 import { AuthError, AuthService, type Principal } from './auth/service.js';
@@ -71,7 +72,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     return filterSnapshot({
       ...full, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
       energy: null, weather: null, security: null, automations: [], notifications: [], events: [],
-      integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected' }],
+      integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
     }, who(req), false);
   };
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
@@ -79,6 +80,23 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/meta', async () => ({ name: 'Smart Home', version: '0.2.0', liveAvailable: false }));
   app.get('/api/snapshot', async (req) => view(req));
+
+  // Server-sent events: only devices the caller may see, only changes, ends after 10 min so a revoked session cannot keep listening.
+  app.get('/api/stream', async (req, reply) => {
+    const p = realUser(req);
+    if (p.mode !== 'live') throw new HttpError(409, 'not_live');
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const visible = (devices: Device[]) => devices.filter((d) => canSeeDevice(p, d));
+    send('sync', { devices: visible(hub.devices()), meta: hub.meta() });
+    const onChange = (devices: Device[], meta: unknown) => send('devices', { devices: visible(devices), meta });
+    hub.on('change', onChange);
+    const beat = setInterval(() => res.write(': hb\n\n'), 25_000);
+    const end = setTimeout(() => res.end(), 10 * 60_000);
+    req.raw.on('close', () => { hub.off('change', onChange); clearInterval(beat); clearTimeout(end); });
+  });
 
   app.post('/api/mode', async (req, reply) => {
     const { mode } = appModeSchema.parse(req.body);

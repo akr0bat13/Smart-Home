@@ -4,7 +4,7 @@ import {
 } from '../adapters/types.js';
 
 export interface HaEntity {
-  entity_id: string; state: string; attributes: Record<string, unknown>; last_updated: string;
+  entity_id: string; state: string; attributes: Record<string, unknown>; last_updated: string; last_changed?: string;
 }
 
 /** Thin REST client. The long-lived token lives only on the server (Railway Variables) and never appears in errors. */
@@ -60,7 +60,7 @@ const xiaomiBase = (id: string, name: string, roomId: string, model: string, dev
 export function mapFridge(all: HaEntity[]): Device | null {
   const t = pick(all, 'rd01j2', 'p_3_1'), z = pick(all, 'rd01j2', 'p_4_1'), door = pick(all, 'rd01j2', 'p_10_11');
   if (!t && !z) return null;
-  const seen = [t, z, door].filter(Boolean).map((e) => e!.last_updated).sort().pop() ?? '';
+  const seen = [t, z, door].filter(Boolean).map((e) => e!.last_changed ?? e!.last_updated).sort().pop() ?? '';
   return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'kitchen', 'rd01j2', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
     fridgeTemp: num(t), freezerTemp: num(z), doorStatusRaw: txt(door), fault: txt(pick(all, 'rd01j2', 'p_2_1')),
     defrost: txt(pick(all, 'rd01j2', 'p_10_1')),
@@ -72,7 +72,7 @@ export function mapWasher(all: HaEntity[]): Device | null {
   const st = pick(all, 'f35th', 'p_2_2');
   if (!st) return null;
   const run = pick(all, 'f35th', 'p_2_11');
-  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_updated ?? st.last_updated, {
+  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
     status: txt(st), runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
     remainingMin: num(pick(all, 'f35th', 'p_2_10')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),

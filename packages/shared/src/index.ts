@@ -75,6 +75,8 @@ export interface HomeEvent { id: string; at: string; kind: string; key: string; 
 
 export interface IntegrationStatus {
   id: IntegrationId; name: string; status: 'demo' | 'not_connected' | 'connected' | 'error'; connectionType: ConnectionType;
+  /** Last complete snapshot read from the gateway. */
+  lastSyncAt?: string | null;
 }
 
 export type ProviderStatus = 'not_connected' | 'connecting' | 'connected' | 'auth_required' | 'error' | 'pending_approval';
