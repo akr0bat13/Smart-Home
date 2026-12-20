@@ -5,10 +5,12 @@ import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { statusKey } from '../entities/device/model';
 import { useT } from '../shared/i18n';
 import { hoursMin } from '../shared/lib/format';
-import { Card, Pill, Toggle } from '../shared/ui';
+import { Card, NumberField, Pill, Toggle, isValidInt } from '../shared/ui';
 
 type Can = { program: string[] | null; temperature: string[] | null; spin: string[] | null; drying: string[] | null; delayRange: [number, number] | null; delayMin: number | null; start: boolean; pause: boolean; stop: boolean };
 type S = { statusRaw?: string | null; runStatus?: string | null; door?: string | null; fault?: string | null; remainingMin?: number | null; program?: string | null; temperature?: string | null; spin?: string | null; dryLevel?: string | null; can?: Can };
+
+const DELAYS = [60, 120, 180, 360];
 
 /** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
 export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
@@ -20,6 +22,8 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
   const can = s.can;
   const R = washerRules({ ...s, can: can ?? null }, !dead, enabled, allowed);
   const [delayOn, setDelayOn] = useState(false);
+  const [otherDelay, setOtherDelay] = useState(false);
+  const [custom, setCustom] = useState('');
   const why = (r: { ok: boolean; reason?: WasherReason }) => (r.ok || !r.reason ? null : t(`wl.why.${r.reason}`));
   const phaseTone = R.phase === 'running' ? 'good' : R.phase === 'error' ? 'warn' : R.phase === 'offline' || R.phase === 'off' ? 'off' : 'neutral';
   const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null | undefined, current?: string | null, unit = '') => options && (
@@ -62,9 +66,24 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
             <Toggle label={t('wl.delay')} checked={delayShown} disabled={!R.delay.ok}
               onChange={(on) => { setDelayOn(on); if (!on && delayMin > 0) void send(d, { type: 'washer_delay', minutes: 0 }); }} /></div>
           {delayShown && can?.delayRange && (
-            <label className="field"><span className="muted">{t('wl.delayMin')} ({can.delayRange[0]}–{can.delayRange[1]})</span>
-              <input type="number" min={can.delayRange[0]} max={can.delayRange[1]} defaultValue={delayMin || ''} disabled={!R.delay.ok}
-                onBlur={(e) => e.target.value !== '' && Number(e.target.value) !== delayMin && void send(d, { type: 'washer_delay', minutes: Number(e.target.value) })} /></label>
+            <>
+              <div className="chips" role="radiogroup" aria-label={t('wl.delay')}>
+                {DELAYS.filter((m) => m <= can.delayRange![1]).map((m) => (
+                  <button key={m} type="button" role="radio" aria-checked={!otherDelay && delayMin === m} className="chip" disabled={!R.delay.ok}
+                    onClick={() => { setOtherDelay(false); void send(d, { type: 'washer_delay', minutes: m }); }}>{m / 60} {t('unit.h')}</button>
+                ))}
+                <button type="button" role="radio" aria-checked={otherDelay || (delayMin > 0 && !DELAYS.includes(delayMin))} className="chip" disabled={!R.delay.ok}
+                  onClick={() => { setOtherDelay(true); setCustom(delayMin ? String(delayMin) : ''); }}>{t('garden.other')}</button>
+              </div>
+              {(otherDelay || (delayMin > 0 && !DELAYS.includes(delayMin))) && (
+                <div className="stack">
+                  <NumberField label={t('wl.delayMin')} value={custom || String(delayMin || '')} min={Math.max(1, can.delayRange[0])} max={can.delayRange[1]} step={15} unit={t('unit.min')} onChange={setCustom} disabled={!R.delay.ok} />
+                  <span className="field-hint" data-invalid={custom !== '' && !isValidInt(custom, Math.max(1, can.delayRange[0]), can.delayRange[1])}>{t('garden.customRange')} {Math.max(1, can.delayRange[0])}–{can.delayRange[1]} {t('unit.min')}</span>
+                  <button type="button" className="btn btn-quiet" disabled={!R.delay.ok || !isValidInt(custom, Math.max(1, can.delayRange[0]), can.delayRange[1])}
+                    onClick={() => void send(d, { type: 'washer_delay', minutes: Number(custom) })}>{t('wl.apply')}</button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

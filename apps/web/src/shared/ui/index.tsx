@@ -59,6 +59,24 @@ export function Stepper({ value, min, max, step = 1, unit, onChange, label, disa
   );
 }
 
+/** Editable numeric stepper: [−] value unit [+]. The value is a string so it can be empty while typing; `valid` tells the caller if it is in range. */
+export const isValidInt = (v: string, min: number, max: number) => /^\d+$/.test(v) && Number(v) >= min && Number(v) <= max;
+export function NumberField({ value, min, max, step = 1, unit, onChange, label, disabled }: {
+  value: string; min: number; max: number; step?: number; unit: string; onChange: (v: string) => void; label: string; disabled?: boolean;
+}) {
+  const n = /^\d+$/.test(value) ? Number(value) : null;
+  const bad = value !== '' && !isValidInt(value, min, max);
+  return (
+    <div className="numfield" data-invalid={bad} data-disabled={!!disabled} role="group" aria-label={label}>
+      <button type="button" aria-label="−" disabled={disabled || (n !== null && n <= min)} onClick={() => onChange(String(Math.max(min, (n ?? min) - step)))}>−</button>
+      <input inputMode="numeric" pattern="[0-9]*" value={value} disabled={disabled} aria-label={label} aria-invalid={bad}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+      <span className="unit">{unit}</span>
+      <button type="button" aria-label="+" disabled={disabled || (n !== null && n >= max)} onClick={() => onChange(String(Math.min(max, (n ?? min - step) + step)))}>+</button>
+    </div>
+  );
+}
+
 export function Pill({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'off' }) {
   return <span className={cx('pill', `pill-${tone}`)}>{children}</span>;
 }

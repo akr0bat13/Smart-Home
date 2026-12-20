@@ -7,7 +7,7 @@ import { api, ApiError } from '../shared/api/client';
 import { useDeviceCommand, useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp, fmtWeekday, mmss } from '../shared/lib/format';
-import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
+import { Card, NumberField, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
 
 const wx = { sunny: Sun, partly: CloudSun, cloudy: Cloud, rain: CloudRain, storm: CloudLightning } as const;
 const DURATIONS = ['5', '10', '15', '20'] as const;
@@ -142,12 +142,12 @@ function LiveGarden({ device }: { device: Device }) {
               <span className="ctl-label">{t('garden.duration')}</span>
               <div className="chips" role="radiogroup" aria-label={t('garden.duration')}>
                 {[...PRESETS.filter((m) => Number(m) <= maxMin), 'other'].map((m) => (
-                  <button key={m} type="button" role="radio" aria-checked={choice === m} className={choice === m ? 'chip chip-on' : 'chip'} disabled={dead}
+                  <button key={m} type="button" role="radio" aria-checked={choice === m} className="chip" disabled={dead}
                     onClick={() => { setChoice(m); if (!canStart && m !== 'other') void send({ type: 'irrigation_duration', minutes: Number(m) }); }}>{m === 'other' ? t('garden.other') : `${m} ${t('unit.min')}`}</button>
                 ))}
               </div>
-              {choice === 'other' && <label className="field"><span className="muted">{t('garden.customMin')} (1–{maxMin})</span>
-                <input type="number" inputMode="numeric" min={1} max={maxMin} value={custom} onChange={(e) => setCustom(e.target.value)} aria-invalid={!validMin} /></label>}
+              {choice === 'other' && <div className="stack"><NumberField label={t('garden.customMin')} value={custom} min={1} max={maxMin} unit={t('unit.min')} onChange={setCustom} />
+                <span className="field-hint" data-invalid={custom !== '' && !validMin}>{t('garden.customRange')} 1–{maxMin} {t('unit.min')}</span></div>}
             </div>
           )}
           {canStart && open === false && <button type="button" className="btn btn-lg" disabled={dead || !validMin} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')}{validMin ? ` · ${mins} ${t('unit.min')}` : ''}</button>}
