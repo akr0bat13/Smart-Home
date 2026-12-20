@@ -211,10 +211,12 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       `insert into integrations (home_id, id, account, status, device_count, last_sync_at, last_error) values ($1, 'homeassistant', 'main', $2, $3, now(), $4)
        on conflict (home_id, id, account) do update set status = $2, device_count = $3, last_sync_at = now(), last_error = $4`, [p.homeId, status, count, err]);
     try {
-      const list = (await new HaClient(url, token).states()).filter((e) => !/^(sun|zone|person|conversation|tts|todo|update|event|button|number|select|persistent_notification|stt|ai_task)\./.test(e.entity_id));
+      // Only the Xiaomi appliances, every domain (sensor, number, select, switch, button...), so the owner can see what is readable and what is writable.
+      const list = (await new HaClient(url, token).states()).filter((e) => /_(rd01j2|f35th)_/.test(e.entity_id));
       await upsert('connected', list.length, null);
       return list.map((e) => ({ id: e.entity_id, name: e.attributes.friendly_name ?? null, state: e.state, deviceClass: e.attributes.device_class ?? null,
-        unit: e.attributes.unit_of_measurement ?? null, updatedAt: e.last_updated }));
+        unit: e.attributes.unit_of_measurement ?? null, min: e.attributes.min ?? null, max: e.attributes.max ?? null, step: e.attributes.step ?? null,
+        options: e.attributes.options ?? null, updatedAt: e.last_updated }));
     } catch (e) {
       const code = e instanceof AdapterError ? e.code : 'upstream_error';
       await upsert(code === 'auth_failed' ? 'auth_required' : 'error', 0, e instanceof Error ? e.message : 'error');
