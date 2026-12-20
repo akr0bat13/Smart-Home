@@ -15,7 +15,8 @@ export function Garden() {
   const [minutes, setMinutes] = useState<(typeof DURATIONS)[number]>('10');
   const device = snapshot && ofType(snapshot, 'irrigation')[0];
   const send = useDeviceCommand(device ?? ({} as never));
-  if (!snapshot || !device) return null;
+  if (!snapshot) return null;
+  if (!device) return <><PageHeader title={t('nav.garden')} /><p className="muted">{t('state.notConnected')}</p></>;
   const ir = stateOf<IrrigationState>(device);
   const running = ir.zones.filter((z) => z.remainingSec > 0);
   const weather = snapshot.weather;

@@ -14,6 +14,8 @@ import { migrate, openDb, type Db } from './db/index.js';
 import { MemberService } from './auth/members.js';
 import { HttpError, registerRoutes } from './routes.js';
 import { Vault } from './integrations/vault.js';
+import { HaClient } from './integrations/homeassistant.js';
+import { LiveHub } from './live/hub.js';
 import { registerAudit } from './audit.js';
 import { DemoSandboxes } from './sandboxes.js';
 
@@ -23,7 +25,7 @@ const status: Record<AdapterError['code'], number> = {
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
-export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean } = {}) {
+export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean; hub?: LiveHub } = {}) {
   const db = opts.db ?? (await openDb());
   await migrate(db, migrationsDir);
   const auth = new AuthService(db);
@@ -48,7 +50,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   });
 
   registerAudit(app, db);
-  registerRoutes(app, { vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
+  registerRoutes(app, { hub: opts.hub ?? new LiveHub(process.env.HA_URL && process.env.HA_TOKEN ? new HaClient(process.env.HA_URL, process.env.HA_TOKEN) : null), vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });

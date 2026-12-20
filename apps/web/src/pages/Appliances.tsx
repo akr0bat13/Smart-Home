@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../shared/api/client';
-import { useSession } from '../shared/api/session';
 import { Play, Square } from 'lucide-react';
+import type { Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
-import { type FridgeState, type WasherState, ofType, stateOf } from '../entities/device/model';
+import { type FridgeState, type WasherState, ofType, stateOf, statusKey } from '../entities/device/model';
 import { useDeviceCommand, useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { hoursMin } from '../shared/lib/format';
@@ -13,31 +11,44 @@ import { Card, PageHeader, Pill, Progress, Segmented, Stepper } from '../shared/
 const PROGRAMS = ['cotton', 'quick', 'wash_dry'] as const;
 const FRIDGE_MODES = ['normal', 'eco', 'vacation'] as const;
 
-/** Real devices through the gateway. Read-only: no controls, no demo values. */
-function LiveAppliances() {
+type Live = Record<string, string | number | null>;
+const Row = ({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) => (
+  <div><span className="muted">{label}</span><strong>{value}</strong>{note && <span className="muted">{note}</span>}</div>);
+
+/** Real devices: same card layout as the demo, values only from the gateway, controls absent until a command is confirmed supported. */
+function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
   const { t, lang } = useT();
-  const q = useQuery({ queryKey: ['live-appliances'], queryFn: api.liveAppliances, refetchInterval: 30_000, retry: false });
-  const at = q.data && new Date(q.data.serverTime).toLocaleTimeString(lang);
+  const raw = (v: unknown) => (v == null ? null : String(v));
+  const status = (v: unknown) => (v == null ? t('st.unknown') : <>{t(statusKey(v))}{statusKey(v) === 'st.unknown' && <small className="muted"> ({t('st.code')}: {raw(v)})</small>}</>);
   return (
     <>
-      <PageHeader title={t('live.title')} />
-      {q.isError && <p className="note">{t('live.unavailable')}{q.data ? ` · ${t('live.updated')} ${at}` : ''}</p>}
+      <PageHeader title={t('nav.appliances')} />
       <div className="grid grid-2">
-        {q.data?.devices.map((d) => {
-          const s = d.state as Record<string, string | number | null>;
-          const row = (k: string, v: unknown) => <div key={k}><span className="muted">{t(k)}</span><strong>{(v as string | number | null) ?? '—'}</strong></div>;
+        {devices.filter((d): d is Device => !!d).map((d) => {
+          const s = d.state as Live;
+          const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
           return (
             <Card key={d.id}>
               <div className="ac-head">
                 <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
-                <div className="ac-title"><h2>{d.name}</h2><p className="muted">{t('live.updated')} {at}</p></div>
-                <Pill tone={d.availability === 'online' ? 'good' : 'off'}>{d.availability}</Pill>
+                <div className="ac-title"><h2>{d.name}</h2><p className="muted">{d.model}</p></div>
+                <Pill tone={d.stale || d.availability !== 'online' ? 'off' : 'good'}>{t(d.availability === 'online' ? 'st.online' : 'st.offline')}</Pill>
               </div>
+              {d.stale && <p className="note">{t('live.stale')}: {at(d.syncedAt)}</p>}
               <div className="ac-readout">
-                {d.deviceType === 'fridge'
-                  ? [row('live.fridge', s.fridgeTemp != null ? `${s.fridgeTemp} °C` : null), row('live.freezer', s.freezerTemp != null ? `${s.freezerTemp} °C` : null), row('live.door', s.doorStatusRaw)]
-                  : [row('live.washerStatus', s.status), row('live.washerDoor', s.door), row('live.washerLeft', s.remainingMin)]}
+                {d.deviceType === 'fridge' ? <>
+                  <Row label={`${t('fridge.fridge')} · ${t('live.measured')}`} value={s.fridgeTemp != null ? `${s.fridgeTemp} °C` : '—'} />
+                  <Row label={`${t('fridge.freezer')} · ${t('live.measured')}`} value={s.freezerTemp != null ? `${s.freezerTemp} °C` : '—'} />
+                  <Row label={t('st.fridgeDoor')} value={t('st.unknown')} note={s.doorStatusRaw != null ? `${t('st.code')}: ${s.doorStatusRaw}` : undefined} />
+                </> : <>
+                  <Row label={t('live.washerStatus')} value={status(s.status)} />
+                  <Row label={t('washer.door')} value={status(s.door)} />
+                  <Row label={t('live.washerLeft')} value={s.remainingMin != null ? hoursMin(Number(s.remainingMin), lang) : '—'} />
+                  <Row label={t('live.fault')} value={status(s.fault)} />
+                </>}
               </div>
+              {d.deviceType === 'fridge' && <p className="note">{t('live.noTarget')}</p>}
+              <p className="muted">{t('live.updated')}: {at(d.lastSeen)} · {t('live.readOnly')}</p>
             </Card>
           );
         })}
@@ -47,7 +58,6 @@ function LiveAppliances() {
 }
 
 export function Appliances() {
-  const { user } = useSession();
   const { snapshot, stale } = useHome();
   const { t, lang } = useT();
   const [program, setProgram] = useState<(typeof PROGRAMS)[number]>('cotton');
@@ -55,14 +65,15 @@ export function Appliances() {
   const washer = snapshot && ofType(snapshot, 'washer')[0];
   const sendFridge = useDeviceCommand(fridge ?? ({} as never));
   const sendWasher = useDeviceCommand(washer ?? ({} as never));
-  if (!snapshot || !fridge || !washer) return null;
+  if (!snapshot) return null;
+  if (snapshot.appMode === 'live') return <LiveAppliances devices={[fridge, washer]} />;
+  if (!fridge || !washer) return null;
   const f = stateOf<FridgeState>(fridge);
   const w = stateOf<WasherState>(washer);
 
   return (
     <>
-      {user && <LiveAppliances />}
-      <PageHeader title={user ? `${t('nav.appliances')} · ${t('live.demoTitle')}` : t('nav.appliances')} />
+      <PageHeader title={t('nav.appliances')} />
       <div className="grid grid-2">
         <Card>
           <div className="ac-head">

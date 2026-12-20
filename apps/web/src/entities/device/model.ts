@@ -25,3 +25,9 @@ export function isActive(d: Device): boolean {
     default: return false;
   }
 }
+
+/** Known vendor strings → i18n keys. Anything else is shown as unknown (with the raw code), never as a confirmed status. */
+const KNOWN: Record<string, string> = {
+  off: 'st.off', 'no faults': 'st.noFaults', 'not run': 'st.notRun', open: 'st.doorOpen', 'closed and can be opened': 'st.doorClosed',
+};
+export const statusKey = (raw: unknown): string => KNOWN[String(raw ?? '').toLowerCase()] ?? 'st.unknown';

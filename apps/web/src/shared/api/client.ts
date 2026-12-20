@@ -29,7 +29,6 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 }
 
 export const api = {
-  liveAppliances: () => request<{ devices: import('@smart-home/shared').Device[]; serverTime: string }>('/live/appliances'),
   snapshot: () => request<Snapshot>('/snapshot'),
   command: (id: string, cmd: Command) => request<Snapshot>(`/devices/${id}/commands`, 'POST', cmd),
   moveDevice: (id: string, roomId: string) => request<Snapshot>(`/devices/${id}`, 'PATCH', { roomId }),
@@ -65,5 +64,5 @@ export const api = {
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
   revokeInvitation: (id: string) => request<unknown>(`/invitations/${id}`, 'DELETE'),
   audit: (q: { before?: number; limit: number; result?: string }) => request<AuditRow[]>(`/audit?${new URLSearchParams({ limit: String(q.limit), ...(q.before ? { before: String(q.before) } : {}), ...(q.result ? { result: q.result } : {}) })}`),
-  requestLive: () => request<unknown>('/mode', 'POST', { mode: 'live' }),
+  setMode: (mode: 'demo' | 'live') => request<Snapshot>('/mode', 'POST', { mode }),
 };

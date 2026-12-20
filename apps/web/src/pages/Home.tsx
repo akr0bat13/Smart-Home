@@ -34,14 +34,14 @@ export function Home() {
     <>
       <PageHeader title={t(`home.greet.${greeting}`)} sub={t('home.running', { n: running })} />
 
-      <div className="home-top">
+      {snapshot.appMode === 'demo' && <div className="home-top">
         <Segmented<HomeMode> label={t('home.mode')} value={snapshot.homeMode} disabled={stale} onChange={(m) => void act(() => api.homeMode(m))}
           options={[{ value: 'home', label: t('mode.home') }, { value: 'away', label: t('mode.away') }, { value: 'night', label: t('mode.night') }]} />
         <div className="quick">
           <button type="button" className="chip" disabled={stale} onClick={() => void act(() => api.quickAction('lights_off'))}><Lightbulb size={18} />{t('quick.lightsOff')}</button>
           <button type="button" className="chip" disabled={stale} onClick={() => void act(() => api.quickAction('ac_off'))}><Snowflake size={18} />{t('quick.acOff')}</button>
         </div>
-      </div>
+      </div>}
 
       <div className="stats-grid">
         <Link to="/climate" className="card tile"><Stat label={t('nav.climate')} value={temps.length ? fmtNum(temps.reduce((a, b) => a + b, 0) / temps.length) : '—'} unit="°" hint={t('home.acOn', { n: acOn })} /></Link>

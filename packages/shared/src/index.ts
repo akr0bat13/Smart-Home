@@ -29,6 +29,10 @@ export interface Device {
   stateAccuracy: StateAccuracy;
   connectionType: ConnectionType;
   isDemo: boolean;
+  /** When the device itself last changed (not when we last looked). */
+  /** Last time the gateway delivered data; the connection may be lost since (stale). */
+  syncedAt?: string;
+  stale?: boolean;
 }
 
 export interface Room { id: string; name: string }
@@ -70,7 +74,7 @@ export interface Notification {
 export interface HomeEvent { id: string; at: string; kind: string; key: string; params?: I18nParams }
 
 export interface IntegrationStatus {
-  id: IntegrationId; name: string; status: 'demo' | 'not_connected'; connectionType: ConnectionType;
+  id: IntegrationId; name: string; status: 'demo' | 'not_connected' | 'connected' | 'error'; connectionType: ConnectionType;
 }
 
 export type ProviderStatus = 'not_connected' | 'connecting' | 'connected' | 'auth_required' | 'error' | 'pending_approval';

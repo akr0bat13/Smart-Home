@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
@@ -15,8 +16,9 @@ export function Settings() {
   const [notify, setNotify] = useNotificationsEnabled();
   const [liveMsg, setLiveMsg] = useState(false);
   const { user } = useSession();
+  const qc = useQueryClient();
   if (!snapshot) return null;
-  const tryLive = () => api.requestLive().catch((e) => e instanceof ApiError && setLiveMsg(true));
+  const setMode = (m: 'demo' | 'live') => api.setMode(m).then((s) => qc.setQueryData(['snapshot'], s)).catch((e) => e instanceof ApiError && setLiveMsg(true));
 
   return (
     <>
@@ -49,16 +51,16 @@ export function Settings() {
         </Card>
         <Card title={t('settings.mode')}>
           <div className="ctl-row"><span className="ctl-label">{t('settings.dataMode')}</span>
-            <Segmented label={t('settings.dataMode')} value="demo" onChange={(m) => m === 'live' && void tryLive()}
-              options={[{ value: 'demo', label: 'Demo' }, { value: 'live', label: 'Live', disabled: true }]} /></div>
-          <p className="muted">{liveMsg ? t('settings.liveRefused') : t('settings.liveHint')}</p>
-          <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>
+            <Segmented label={t('settings.dataMode')} value={snapshot.appMode} disabled={stale || !user} onChange={(m) => void setMode(m)}
+              options={[{ value: 'demo', label: 'Demo' }, { value: 'live', label: 'Live', disabled: !snapshot.liveAvailable }]} /></div>
+          <p className="muted">{liveMsg ? t('settings.liveRefused') : snapshot.appMode === 'live' ? t('settings.liveOn') : t('settings.liveHint')}</p>
+          {snapshot.appMode === 'demo' && <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>}
         </Card>
         <Card title={t('settings.ecosystems')} className="span-all">
           <ul className="list">
             {snapshot.integrations.map((i) => (
               <li key={i.id} className="list-row"><strong>{i.name}</strong>
-                {i.status === 'demo' ? <Pill tone="good">{t('settings.demoActive')}</Pill> : <Pill tone="off">{t('state.notConnected')}</Pill>}</li>
+                {i.status === 'demo' || i.status === 'connected' ? <Pill tone="good">{i.status === 'demo' ? t('settings.demoActive') : t('st.online')}</Pill> : <Pill tone="off">{i.status === 'error' ? t('st.offline') : t('state.notConnected')}</Pill>}</li>
             ))}
           </ul>
         </Card>

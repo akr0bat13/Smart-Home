@@ -11,7 +11,8 @@ import { newToken } from './auth/crypto.js';
 import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
-import { HaClient, mapFridge, mapWasher } from './integrations/homeassistant.js';
+import { HaClient } from './integrations/homeassistant.js';
+import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
 import type { HomeStore } from './store.js';
@@ -24,8 +25,8 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService }) {
-  const { db, sandboxes, auth, members, vault } = deps;
+export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService }) {
+  const { db, sandboxes, auth, members, vault, hub } = deps;
   const DEMO_COOKIE = secure() ? '__Host-sh_demo' : 'sh_demo';
 
   // Anonymous visitors get an opaque id (not a login) that selects their private demo sandbox.
@@ -38,6 +39,11 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
       reply.setCookie(DEMO_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: secure(), path: '/', maxAge: 86400 });
     }
     req.demoId = id;
+  });
+  // Live mode never touches the demo sandbox: only account, settings and integration routes may write.
+  app.addHook('onRequest', async (req) => {
+    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations)(\/|$|\?)/.test(req.url))
+      throw new HttpError(409, 'live_mode_read_only');
   });
   /** The demo home of this caller: per session for signed-in users, per cookie for visitors. */
   const S = (req: FastifyRequest): HomeStore => sandboxes.get(req.principal ? `s:${req.principal.sessionId}` : `a:${req.demoId}`);
@@ -55,7 +61,19 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
   };
   /** Real accounts only: the anonymous demo visitor never reaches account-level data. */
   const needUser = (req: FastifyRequest, permission: Permission) => { realUser(req); return need(req, permission); };
-  const view = (req: FastifyRequest) => filterSnapshot(S(req).snapshot(), who(req), !req.principal);
+  /** Demo mode: the visitor's sandbox. Live mode: only real devices from the gateway, nothing from the sandbox. */
+  const view = async (req: FastifyRequest) => {
+    const full = S(req).snapshot();
+    if (req.principal?.mode !== 'live') return filterSnapshot({ ...full, liveAvailable: hub.configured && !!req.principal }, who(req), !req.principal);
+    await hub.refresh();
+    const devices = hub.devices();
+    const used = new Set(devices.map((d) => d.roomId));
+    return filterSnapshot({
+      ...full, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
+      energy: null, weather: null, security: null, automations: [], notifications: [], events: [],
+      integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected' }],
+    }, who(req), false);
+  };
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
 
   app.get('/api/health', async () => ({ status: 'ok' }));
@@ -64,10 +82,10 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
 
   app.post('/api/mode', async (req, reply) => {
     const { mode } = appModeSchema.parse(req.body);
-    if (mode === 'live') {
-      realUser(req);
-      return reply.code(403).send({ error: 'live_unavailable', message: 'Live mode is unavailable until an integration is connected and verified' });
-    }
+    const p = realUser(req);
+    if (mode === 'live' && !hub.configured) return reply.code(403).send({ error: 'live_unavailable', message: 'Live mode is unavailable until an integration is connected and verified' });
+    await db.query('update sessions set mode = $2 where id = $1', [p.sessionId, mode]);
+    p.mode = mode;
     return view(req);
   });
 
@@ -202,16 +220,6 @@ export function registerRoutes(app: FastifyInstance, deps: { vault?: Vault; db: 
       await upsert(code === 'auth_failed' ? 'auth_required' : 'error', 0, e instanceof Error ? e.message : 'error');
       throw new HttpError(502, code);
     }
-  });
-  // Real appliances from the gateway for the "Техника" screen. Read-only; no demo data mixed in.
-  app.get('/api/live/appliances', async (req) => {
-    const p = needUser(req, 'appliances.view');
-    const url = process.env.HA_URL, token = process.env.HA_TOKEN;
-    if (!url || !token) throw new HttpError(503, 'ha_not_configured');
-    try {
-      const all = await new HaClient(url, token).states();
-      return { devices: [mapFridge(all), mapWasher(all)].filter((d) => d && canSeeDevice(p, d)), serverTime: new Date().toISOString() };
-    } catch (e) { throw new HttpError(502, e instanceof AdapterError ? e.code : 'upstream_error'); }
   });
   // Disconnect: forgets credentials and synced state of this vendor. Devices in the vendor app are untouched.
   app.delete('/api/integrations/:id/credentials', async (req) => {

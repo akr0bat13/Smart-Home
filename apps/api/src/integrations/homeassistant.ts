@@ -50,8 +50,9 @@ const pick = (all: HaEntity[], model: string, prop: string) => all.find((e) => e
 const num = (e?: HaEntity) => (e && !OFFLINE.has(e.state) && e.state !== '' && Number.isFinite(Number(e.state)) ? Number(e.state) : null);
 const txt = (e?: HaEntity) => (e && !OFFLINE.has(e.state) ? e.state : null);
 
-const xiaomiBase = (id: string, name: string, model: string, deviceType: 'fridge' | 'washer', online: boolean, seen: string, state: Record<string, unknown>) => ({
-  id: `homeassistant:${id}`, name, manufacturer: 'Xiaomi', model, deviceType, roomId: '', integrationId: 'homeassistant', plannedIntegrationId: 'xiaomi',
+// ponytail: room is fixed until the import step lets the owner assign rooms
+const xiaomiBase = (id: string, name: string, roomId: string, model: string, deviceType: 'fridge' | 'washer', online: boolean, seen: string, state: Record<string, unknown>) => ({
+  id: `homeassistant:${id}`, name, manufacturer: 'Xiaomi', model, deviceType, roomId, integrationId: 'homeassistant', plannedIntegrationId: 'xiaomi',
   capabilities: [], isDemo: false, availability: online ? 'online' : 'offline', lastSeen: seen, connectionType: 'cloud', stateAccuracy: online ? 'confirmed' : 'unknown', state,
 }) as Device;
 
@@ -60,7 +61,7 @@ export function mapFridge(all: HaEntity[]): Device | null {
   const t = pick(all, 'rd01j2', 'p_3_1'), z = pick(all, 'rd01j2', 'p_4_1'), door = pick(all, 'rd01j2', 'p_10_11');
   if (!t && !z) return null;
   const seen = [t, z, door].filter(Boolean).map((e) => e!.last_updated).sort().pop() ?? '';
-  return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'rd01j2', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
+  return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'kitchen', 'rd01j2', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
     fridgeTemp: num(t), freezerTemp: num(z), doorStatusRaw: txt(door), fault: txt(pick(all, 'rd01j2', 'p_2_1')),
     defrost: txt(pick(all, 'rd01j2', 'p_10_1')),
   });
@@ -71,7 +72,7 @@ export function mapWasher(all: HaEntity[]): Device | null {
   const st = pick(all, 'f35th', 'p_2_2');
   if (!st) return null;
   const run = pick(all, 'f35th', 'p_2_11');
-  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_updated ?? st.last_updated, {
+  return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_updated ?? st.last_updated, {
     status: txt(st), runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
     remainingMin: num(pick(all, 'f35th', 'p_2_10')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),
