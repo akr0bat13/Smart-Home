@@ -57,14 +57,30 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   const hub = opts.hub ?? (process.env.HA_URL && process.env.HA_TOKEN
     ? new LiveHub(new HaClient(process.env.HA_URL, process.env.HA_TOKEN), { tuya: tuya ? { status: () => tuya.deviceStatus(tuyaEnv.TUYA_DEVICE_ID!), send: (c) => tuya.sendCommands(tuyaEnv.TUYA_DEVICE_ID!, c) } : undefined, wsUrl: `${process.env.HA_URL.replace(/^http/, 'ws')}/api/websocket`, token: process.env.HA_TOKEN })
     : new LiveHub(null));
-  hub.on('runEnd', (r: { startedAt: number | null; endedAt: number; durationSec: number | null; liters: number | null; source: string; userId: string | null }) => {
+  const homeId = async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id;
+  hub.on('runStart', (r: { startedAt: number | null; waterTotal?: number; waterStart: number | null; totalMin: number | null; userId: string | null }) => {
     void (async () => {
-      const home = (await db.query<{ id: string }>('select id from homes limit 1'))[0];
-      if (!home) return;
-      await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, source, user_id) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing`,
-        [home.id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.source, r.userId]);
+      const id = await homeId();
+      if (!id) return;
+      await db.query(`insert into irrigation_active (home_id, started_at, water_total_start, total_min, user_id) values ($1,$2,$3,$4,$5)
+        on conflict (home_id) do update set started_at = excluded.started_at, water_total_start = excluded.water_total_start, total_min = excluded.total_min, user_id = excluded.user_id`,
+      [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, r.waterStart, r.totalMin, r.userId]);
     })().catch((e) => app.log.error(e));
   });
+  hub.on('runEnd', (r: { startedAt: number | null; endedAt: number; durationSec: number | null; liters: number | null; litersQuality: string; source: string; userId: string | null }) => {
+    void (async () => {
+      const id = await homeId();
+      if (!id) return;
+      await db.query(`insert into irrigation_runs (home_id, started_at, ended_at, duration_sec, liters, liters_quality, source, user_id) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`,
+        [id, r.startedAt ? new Date(r.startedAt).toISOString() : null, new Date(r.endedAt).toISOString(), r.durationSec, r.liters, r.litersQuality, r.source, r.userId]);
+      await db.query('delete from irrigation_active where home_id = $1', [id]);
+    })().catch((e) => app.log.error(e));
+  });
+  await (async () => { // a cycle that was running before a restart keeps its start and water counter
+    const id = await homeId();
+    const row = id ? (await db.query<{ started_at: Date | null; water_total_start: string | null; total_min: number | null }>('select started_at, water_total_start, total_min from irrigation_active where home_id = $1', [id]))[0] : undefined;
+    if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
+  })().catch((e) => app.log.error(e));
   app.addHook('onClose', async () => hub.stop());
   registerAudit(app, db);
   registerRoutes(app, { hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });

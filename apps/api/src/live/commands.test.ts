@@ -111,7 +111,30 @@ it('records a cycle when the valve closes; source is smart_home only if we start
   expect(hub.run?.totalMin).toBe(8);
   Object.assign(dp, { switch_1: false, countdown_left: 0, use_time_1: 480, one_current: 40000 });
   await hub.pollTuya();
-  await new Promise((r) => setTimeout(r, 4500));
-  expect(ended).toEqual([expect.objectContaining({ source: 'unknown', liters: 40, durationSec: 480 })]);
+  await new Promise((r) => setTimeout(r, 9000)); // two stable re-reads
+  expect(ended).toEqual([expect.objectContaining({ source: 'unknown', liters: 40, litersQuality: 'reported', durationSec: 480 })]);
   hub.stop();
-}, 10000);
+}, 15000);
+
+it('water use: measured from the counter delta; a missing reading is unknown, never 0', async () => {
+  const dp: Record<string, unknown> = { switch_1: false, countdown_left: 0, water_total: 100000 };
+  const hub = new LiveHub(null, { tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })) } });
+  const ended: { liters: number | null; litersQuality: string }[] = [];
+  hub.on('runEnd', (r) => ended.push(r));
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: true, countdown_left: 5 });
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: false, countdown_left: 0, water_total: 140000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 9000));
+  expect(ended[0]).toMatchObject({ liters: 40, litersQuality: 'measured' });
+  // counter reset (end < start) and no device-reported value -> unknown
+  hub.restoreRun({ startedAt: null, waterStart: 500, totalMin: null });
+  Object.assign(dp, { switch_1: true });
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: false, water_total: 10000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 9000));
+  expect(ended[1]).toMatchObject({ liters: null, litersQuality: 'unknown' });
+  hub.stop();
+}, 30000);

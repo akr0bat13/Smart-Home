@@ -15,28 +15,38 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 /** Real controller: valve state and battery exactly as the gateway reports them. No schedule, no water use. Start stays locked (see the note). */
 const dur = (sec: number | null, unit: string, secUnit: string) => (sec == null ? '—' : sec < 120 ? `${sec} ${secUnit}` : `${Math.round(sec / 60)} ${unit}`);
 
-function HistoryCard({ data }: { data: { runs: { started_at: string | null; ended_at: string; duration_sec: number | null; liters: number | null; source: string }[]; days: { day: string; runs: number; liters: number; seconds: number }[] } }) {
+type Hist = Awaited<ReturnType<typeof api.irrigationHistory>>;
+function HistoryCard({ data }: { data: Hist }) {
   const { t, lang } = useT();
-  const sum = (from: number) => data.days.filter((d) => Date.parse(d.day) >= from).reduce((a, d) => a + d.liters, 0);
-  const now = Date.now();
-  const startOfDay = new Date(new Date().toDateString()).getTime();
-  const max = Math.max(1, ...data.days.map((d) => d.liters));
+  const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
+  const from = period === '1' ? new Date(new Date().toDateString()).getTime() : Date.now() - Number(period) * 864e5;
+  const runs = data.runs.filter((r) => Date.parse(r.ended_at) >= from);
+  const withWater = runs.filter((r) => r.liters != null);
+  const liters = withWater.reduce((a, r) => a + Number(r.liters), 0);
+  const secs = runs.reduce((a, r) => a + (r.duration_sec ?? 0), 0);
+  const days = data.days.filter((d) => d.measured > 0 && Date.parse(d.day) >= from - 864e5);
+  const max = Math.max(1, ...days.map((d) => d.liters));
   return (
     <Card title={t('garden.runHistory')} className="span-all">
-      {data.runs.length === 0 ? <p className="muted">{t('garden.runHistoryEmpty')}</p> : (
+      <div className="ctl-row"><span className="ctl-label">{t('garden.period')}</span>
+        <Segmented label={t('garden.period')} value={period} onChange={setPeriod} options={[{ value: '1', label: t('garden.today') }, { value: '7', label: t('garden.week') }, { value: '30', label: t('garden.month') }]} /></div>
+      {runs.length === 0 ? <p className="muted">{t('garden.runHistoryEmpty')}</p> : (
         <>
           <dl className="kv">
-            <dt>{t('garden.today')}</dt><dd>{sum(startOfDay).toFixed(1)} {t('unit.l')}</dd>
-            <dt>{t('garden.week')}</dt><dd>{sum(now - 7 * 864e5).toFixed(1)} {t('unit.l')}</dd>
-            <dt>{t('garden.month')}</dt><dd>{sum(now - 30 * 864e5).toFixed(1)} {t('unit.l')}</dd>
+            <dt>{t('garden.cycles')}</dt><dd>{runs.length}</dd>
+            <dt>{t('garden.totalTime')}</dt><dd>{dur(secs, t('unit.min'), t('unit.sec'))}</dd>
+            <dt>{t('garden.water')}</dt><dd>{withWater.length ? `${liters.toFixed(1)} ${t('unit.l')}` : '—'}{withWater.length < runs.length && <small className="muted"> ({t('garden.partial')}: {withWater.length}/{runs.length})</small>}</dd>
+            <dt>{t('garden.avgCycle')}</dt><dd>{withWater.length ? `${(liters / withWater.length).toFixed(1)} ${t('unit.l')}` : '—'}</dd>
           </dl>
-          <div className="bars" role="img" aria-label={t('garden.byDay')} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
-            {data.days.map((d) => <div key={d.day} title={`${d.day}: ${d.liters.toFixed(1)} ${t('unit.l')}`} style={{ flex: 1, height: `${Math.max(4, (d.liters / max) * 100)}%`, background: 'var(--accent, #5cc8a0)', borderRadius: 3 }} />)}
-          </div>
+          {days.length > 0 && (
+            <div role="img" aria-label={t('garden.byDay')} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
+              {days.map((d) => <div key={d.day} title={`${d.day}: ${d.liters.toFixed(1)} ${t('unit.l')}`} style={{ flex: 1, height: `${Math.max(4, (d.liters / max) * 100)}%`, background: 'var(--accent, #5cc8a0)', borderRadius: 3 }} />)}
+            </div>
+          )}
           <ul className="list">
-            {data.runs.slice(0, 10).map((r) => (
+            {runs.slice(0, 10).map((r) => (
               <li key={r.ended_at} className="list-row"><div><strong>{new Date(r.ended_at).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</strong>
-                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? '—' : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : 'garden.srcUnknown')}</p></div></li>
+                <p className="muted">{dur(r.duration_sec, t('unit.min'), t('unit.sec'))} · {r.liters == null ? t('garden.waterUnknown') : `${Number(r.liters).toFixed(1)} ${t('unit.l')}`} · {t(r.source === 'smart_home' ? 'garden.srcApp' : 'garden.srcUnknown')}</p></div></li>
             ))}
           </ul>
         </>
@@ -68,7 +78,7 @@ function LiveGarden({ device }: { device: Device }) {
   return (
     <>
       <PageHeader title={t('nav.garden')} action={<Pill tone={dead ? 'off' : open ? 'good' : 'neutral'}>{dead ? t('st.offline') : open ? t('garden.running') : t('state.idle')}</Pill>} />
-      <div className="grid grid-2">
+      <div className="grid garden-grid">
         <Card title={device.name}>
           {device.stale && <p className="note">{t('live.stale')}: {at(device.syncedAt)}</p>}
           <dl className="kv">
@@ -84,6 +94,7 @@ function LiveGarden({ device }: { device: Device }) {
           {canStop && open !== false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_stop' })}><Square size={16} />{t('garden.stop')}</button>}
           {(canDuration || canStart) && (
             <div className="ctl-row"><span className="ctl-label">{t('garden.duration')}</span>
+              <input type="number" min={1} max={240} value={mins} aria-label={t('garden.customMin')} style={{ width: 64 }} onChange={(e) => e.target.value && setMins(String(Math.max(1, Math.min(240, Math.round(Number(e.target.value))))))} />
               <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); if (!canStart) void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
                 options={['2', '5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
             </div>
@@ -93,7 +104,6 @@ function LiveGarden({ device }: { device: Device }) {
           {!canStart && open !== true && <p className="note">{t(perms.includes('irrigation.start') ? 'garden.startOff' : 'garden.startNoRight')}</p>}
           {open === true && <p className="note">{t('garden.alreadyRunning')}</p>}
         </Card>
-        {hist.data && <HistoryCard data={hist.data} />}
         {s.totalLiters != null && (
           <Card title={t('garden.water')}>
             <dl className="kv">
@@ -110,6 +120,7 @@ function LiveGarden({ device }: { device: Device }) {
             </dl>
           </Card>
         )}
+        {hist.data && <HistoryCard data={hist.data} />}
       </div>
     </>
   );

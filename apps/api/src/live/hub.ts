@@ -59,7 +59,7 @@ export class LiveHub extends EventEmitter {
   private tuya: Record<string, unknown> | null = null;
   tuyaError: string | null = null;
   /** The cycle in progress. startedAt/totalMin are known only when the start was observed; a cycle found already running has them null. */
-  run: { startedAt: number | null; totalMin: number | null } | null = null;
+  run: { startedAt: number | null; totalMin: number | null; waterStart: number | null } | null = null;
   /** Set by the command route when Smart Home starts a cycle; used to attribute the source only with proof. */
   lastStart: { at: number; userId: string } | null = null;
   private tuyaTimer: NodeJS.Timeout | null = null;
@@ -153,25 +153,41 @@ export class LiveHub extends EventEmitter {
   }
   poke() { void this.pollTuya(); }
 
+  /** Restores a cycle that was running when the backend stopped (from irrigation_active). */
+  restoreRun(r: { startedAt: number | null; waterStart: number | null; totalMin: number | null }) { if (!this.run) this.run = { ...r }; }
+
   private trackRun(before: Record<string, unknown> | null, now: Record<string, unknown>) {
     const was = before?.switch_1, is = now.switch_1;
+    const total = typeof now.water_total === 'number' ? now.water_total / 1000 : null;
     if (is === true && !this.run) {
       const seen = was === false;
       const left = Number(now.countdown_left);
-      this.run = { startedAt: seen ? this.now() : null, totalMin: seen && left > 0 ? left : null };
+      this.run = { startedAt: seen ? this.now() : null, totalMin: seen && left > 0 ? left : null, waterStart: seen ? total : null };
+      this.emit('runStart', { ...this.run, userId: this.lastStart && seen && Math.abs(this.now() - this.lastStart.at) < 90_000 ? this.lastStart.userId : null });
     } else if (is === false && this.run) {
       const run = this.run;
       this.run = null;
       const proven = run.startedAt !== null && this.lastStart && Math.abs(run.startedAt - this.lastStart.at) < 90_000 ? this.lastStart : null;
-      // use_time_1 / one_current are reported after the valve closes: read once more before recording.
-      const t = setTimeout(() => void this.pollTuya().then(() => {
-        const c = this.tuya ?? now;
-        this.emit('runEnd', {
-          startedAt: run.startedAt, endedAt: this.now(), durationSec: typeof c.use_time_1 === 'number' ? c.use_time_1 : null,
-          liters: typeof c.one_current === 'number' ? c.one_current / 1000 : null, source: proven ? 'smart_home' : 'unknown', userId: proven?.userId ?? null,
-        });
-      }), 4000);
-      t.unref?.();
+      let prev: unknown = now.water_total;
+      // Tuya reports the final counters after the valve closes: re-read every 4 s (up to 12 s) until two reads in a row agree.
+      const finish = (tries: number) => {
+        const t = setTimeout(() => void this.pollTuya().then(() => {
+          const c = this.tuya ?? now;
+          const stable = c.water_total === prev;
+          prev = c.water_total;
+          if (tries < 3 && !(tries >= 2 && stable)) return finish(tries + 1);
+          const end = typeof c.water_total === 'number' ? c.water_total / 1000 : null;
+          const delta = end !== null && run.waterStart !== null && end >= run.waterStart ? Math.round((end - run.waterStart) * 1000) / 1000 : null; // end < start = counter reset
+          const reported = typeof c.one_current === 'number' && c.one_current > 0 ? c.one_current / 1000 : null;
+          this.emit('runEnd', {
+            startedAt: run.startedAt, endedAt: this.now(), durationSec: typeof c.use_time_1 === 'number' ? c.use_time_1 : null,
+            liters: delta ?? reported, litersQuality: delta !== null ? 'measured' : reported !== null ? 'reported' : 'unknown',
+            source: proven ? 'smart_home' : 'unknown', userId: proven?.userId ?? null,
+          });
+        }), 4000);
+        t.unref?.();
+      };
+      finish(1);
     }
   }
   get tuyaStatus() { return this.tuya; }
