@@ -33,6 +33,9 @@ it('demo shows demo devices, live shows only real ones and never writes the sand
   expect(live.devices.every((d: { isDemo: boolean }) => !d.isDemo)).toBe(true);
   expect(live.automations).toEqual([]);
   expect((await call('POST', '/api/home/mode', { mode: 'away' })).statusCode).toBe(409);
+  // real commands stay off until the owner enables the group in the environment
+  expect((await call('POST', '/api/live/devices/homeassistant:fridge/commands', { type: 'fridge_target', zone: 'fridge', value: 4 })).statusCode).toBe(403);
+  expect((await call('POST', '/api/live/devices/homeassistant:fridge/commands', { type: 'anything_else' })).statusCode).toBe(400);
 
   await call('POST', '/api/mode', { mode: 'demo' });
   expect((await call('GET', '/api/snapshot')).json().devices.some((d: { isDemo: boolean }) => !d.isDemo)).toBe(false);

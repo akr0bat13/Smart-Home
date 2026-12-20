@@ -64,5 +64,6 @@ export const api = {
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
   revokeInvitation: (id: string) => request<unknown>(`/invitations/${id}`, 'DELETE'),
   audit: (q: { before?: number; limit: number; result?: string }) => request<AuditRow[]>(`/audit?${new URLSearchParams({ limit: String(q.limit), ...(q.before ? { before: String(q.before) } : {}), ...(q.result ? { result: q.result } : {}) })}`),
+  liveCommand: (id: string, cmd: object) => request<{ status: string }>(`/live/devices/${encodeURIComponent(id)}/commands`, 'POST', cmd),
   setMode: (mode: 'demo' | 'live') => request<Snapshot>('/mode', 'POST', { mode }),
 };

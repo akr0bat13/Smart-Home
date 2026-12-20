@@ -37,12 +37,12 @@ describe('Xiaomi mapping (ids from the real device list)', () => {
   const e = (entity_id: string, state: string) => ({ entity_id, state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
   const all = [
     e('sensor.mibx5_sg_1_rd01j2_temperature_p_3_1', '14'), e('sensor.mibx5_sg_1_rd01j2_temperature_p_4_1', '-13'),
-    e('sensor.mibx5_sg_1_rd01j2_door_status_p_10_11', '0'),
+    e('sensor.mibx5_sg_1_rd01j2_door_status_p_10_11', '0'), e('number.mibx5_sg_1_rd01j2_target_temperature_p_3_2', '5'),
     e('sensor.mibx5_sg_2_f35th_status_p_2_2', 'Off'), e('sensor.mibx5_sg_2_f35th_left_time_p_2_10', '0'), e('sensor.mibx5_sg_2_f35th_run_status_p_2_11', 'Not Run'),
   ];
   it('maps fridge and washer, never invents values', () => {
-    expect(mapFridge(all)?.state).toMatchObject({ fridgeTemp: 14, freezerTemp: -13, doorStatusRaw: '0' });
-    expect(mapWasher(all)?.state).toMatchObject({ status: 'Off', remainingMin: 0, runStatus: 'Not Run', energyKwh: null });
+    expect(mapFridge(all)?.state).toMatchObject({ fridgeTemp: 14, freezerTemp: -13, doorStatusRaw: '0', fridgeTarget: 5 });
+    expect(mapWasher(all)?.state).toMatchObject({ statusRaw: 'Off', status: 'idle', remainingMin: 0, runStatus: 'Not Run', energyKwh: null });
     expect(mapFridge([])).toBeNull();
   });
 });

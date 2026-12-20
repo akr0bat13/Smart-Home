@@ -13,6 +13,7 @@ import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
+import { enabledGroups, groupOf, liveCommandSchema, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
@@ -43,7 +44,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
   });
   // Live mode never touches the demo sandbox: only account, settings and integration routes may write.
   app.addHook('onRequest', async (req) => {
-    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations)(\/|$|\?)/.test(req.url))
+    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live)(\/|$|\?)/.test(req.url))
       throw new HttpError(409, 'live_mode_read_only');
   });
   /** The demo home of this caller: per session for signed-in users, per cookie for visitors. */
@@ -72,6 +73,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     return filterSnapshot({
       ...full, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
       energy: null, weather: null, security: null, automations: [], notifications: [], events: [],
+      liveCommands: [...enabledGroups()],
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
     }, who(req), false);
   };
@@ -96,6 +98,20 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     const beat = setInterval(() => res.write(': hb\n\n'), 25_000);
     const end = setTimeout(() => res.end(), 10 * 60_000);
     req.raw.on('close', () => { hub.off('change', onChange); clearInterval(beat); clearTimeout(end); });
+  });
+
+  // Real device commands: allowlisted, per-group switch (LIVE_COMMANDS), RBAC per device, confirmed only by the device's own new state.
+  app.post('/api/live/devices/:id/commands', async (req, reply) => {
+    const p = realUser(req);
+    if (p.mode !== 'live') throw new HttpError(409, 'not_live');
+    const cmd = liveCommandSchema.parse(req.body);
+    if (!enabledGroups().has(groupOf(cmd))) throw new AuthError('forbidden', 'real commands for this device group are disabled');
+    await hub.refresh();
+    const { id } = z.object({ id: z.string().min(1).max(60) }).parse(req.params);
+    const device = hub.devices().find((d) => d.id === id);
+    if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
+    const status = await runLiveCommand(hub, device, cmd);
+    return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
 
   app.post('/api/mode', async (req, reply) => {

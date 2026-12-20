@@ -104,6 +104,8 @@ export interface Snapshot {
   notifications: Notification[];
   events: HomeEvent[];
   integrations: IntegrationStatus[];
+  /** Live mode only: groups of real commands the owner switched on. */
+  liveCommands?: string[];
 }
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);

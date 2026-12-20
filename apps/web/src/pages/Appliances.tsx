@@ -4,6 +4,7 @@ import type { Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type FridgeState, type WasherState, ofType, stateOf, statusKey } from '../entities/device/model';
 import { useDeviceCommand, useHome } from '../shared/api/home';
+import { api, ApiError } from '../shared/api/client';
 import { useT } from '../shared/i18n';
 import { hoursMin } from '../shared/lib/format';
 import { Card, PageHeader, Pill, Progress, Segmented, Stepper } from '../shared/ui';
@@ -11,44 +12,73 @@ import { Card, PageHeader, Pill, Progress, Segmented, Stepper } from '../shared/
 const PROGRAMS = ['cotton', 'quick', 'wash_dry'] as const;
 const FRIDGE_MODES = ['normal', 'eco', 'vacation'] as const;
 
-type Live = Record<string, string | number | null>;
+type Live = Record<string, string | number | null | [number, number] | string[]>;
 const Row = ({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) => (
   <div><span className="muted">{label}</span><strong>{value}</strong>{note && <span className="muted">{note}</span>}</div>);
 
-/** Real devices: same card layout as the demo, values only from the gateway, controls absent until a command is confirmed supported. */
+/** Real devices: same card layout as the demo, values only from the gateway. Controls appear only for commands the owner enabled on the server. */
 function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
   const { t, lang } = useT();
-  const raw = (v: unknown) => (v == null ? null : String(v));
-  const status = (v: unknown) => (v == null ? t('st.unknown') : <>{t(statusKey(v))}{statusKey(v) === 'st.unknown' && <small className="muted"> ({t('st.code')}: {raw(v)})</small>}</>);
+  const { snapshot } = useHome();
+  const [note, setNote] = useState<{ id: string; text: string } | null>(null);
+  const canControl = (snapshot?.access.permissions ?? []).includes('appliances.control');
+  const fridgeOn = canControl && (snapshot?.liveCommands ?? []).includes('fridge');
+  const label = (v: unknown) => (v == null ? t('st.unknown') : statusKey(v) === 'st.unknown' ? <>{t('st.unknown')}<small className="muted"> ({t('st.code')}: {String(v)})</small></> : t(statusKey(v)));
+  // Faults carry the manufacturer's own text (with the error code); only "No faults" is translated.
+  const fault = (v: unknown) => (v == null ? t('st.unknown') : v === 'No Faults' ? t('st.noFaults') : String(v));
+  const raw = (v: unknown, unit = '') => (v == null ? '—' : `${v}${unit}`);
+  const send = async (d: Device, cmd: object) => {
+    setNote({ id: d.id, text: t('live.pending') });
+    try { await api.liveCommand(d.id, cmd); setNote({ id: d.id, text: t('live.confirmed') }); }
+    catch (e) { setNote({ id: d.id, text: t(e instanceof ApiError && e.status === 504 ? 'live.timeout' : e instanceof ApiError && e.status === 403 ? 'live.off' : 'live.failed') }); }
+  };
+  const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
   return (
     <>
       <PageHeader title={t('nav.appliances')} />
       <div className="grid grid-2">
         {devices.filter((d): d is Device => !!d).map((d) => {
           const s = d.state as Live;
-          const at = (iso?: string) => (iso ? new Date(iso).toLocaleString(lang, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—');
+          const dead = !!d.stale || d.availability !== 'online';
+          const target = (zone: 'fridge' | 'freezer') => {
+            const v = s[`${zone}Target`] as number | null, r = s[`${zone}TargetRange`] as [number, number] | null;
+            if (v == null) return <Row label={`${t(`fridge.${zone}`)} · ${t('live.target')}`} value="—" note={t('live.noTarget')} />;
+            return fridgeOn && r && !dead
+              ? <div><span className="muted">{t(`fridge.${zone}`)} · {t('live.target')}</span>
+                  <Stepper label={t(`fridge.${zone}`)} value={v} min={r[0]} max={r[1]} unit="°" onChange={(value) => void send(d, { type: 'fridge_target', zone, value })} /></div>
+              : <Row label={`${t(`fridge.${zone}`)} · ${t('live.target')}`} value={`${v} °C`} />;
+          };
           return (
             <Card key={d.id}>
               <div className="ac-head">
                 <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
                 <div className="ac-title"><h2>{d.name}</h2><p className="muted">{d.model}</p></div>
-                <Pill tone={d.stale || d.availability !== 'online' ? 'off' : 'good'}>{t(d.availability === 'online' ? 'st.online' : 'st.offline')}</Pill>
+                <Pill tone={dead ? 'off' : 'good'}>{t(d.availability === 'online' ? 'st.online' : 'st.offline')}</Pill>
               </div>
               {d.stale && <p className="note">{t('live.stale')}: {at(d.syncedAt)}</p>}
               <div className="ac-readout">
                 {d.deviceType === 'fridge' ? <>
-                  <Row label={`${t('fridge.fridge')} · ${t('live.measured')}`} value={s.fridgeTemp != null ? `${s.fridgeTemp} °C` : '—'} />
-                  <Row label={`${t('fridge.freezer')} · ${t('live.measured')}`} value={s.freezerTemp != null ? `${s.freezerTemp} °C` : '—'} />
+                  <Row label={`${t('fridge.fridge')} · ${t('live.measured')}`} value={raw(s.fridgeTemp, ' °C')} />
+                  {target('fridge')}
+                  <Row label={`${t('fridge.freezer')} · ${t('live.measured')}`} value={raw(s.freezerTemp, ' °C')} />
+                  {target('freezer')}
+                  <Row label={t('live.mode')} value={label(s.mode)} />
                   <Row label={t('st.fridgeDoor')} value={t('st.unknown')} note={s.doorStatusRaw != null ? `${t('st.code')}: ${s.doorStatusRaw}` : undefined} />
+                  <Row label={t('live.fault')} value={s.fault === '0' ? t('st.noFaults') : label(s.fault)} />
                 </> : <>
-                  <Row label={t('live.washerStatus')} value={status(s.status)} />
-                  <Row label={t('washer.door')} value={status(s.door)} />
+                  <Row label={t('live.washerStatus')} value={label(s.statusRaw)} />
+                  <Row label={t('live.stage')} value={label(s.runStatus)} />
+                  <Row label={t('washer.door')} value={label(s.door)} />
                   <Row label={t('live.washerLeft')} value={s.remainingMin != null ? hoursMin(Number(s.remainingMin), lang) : '—'} />
-                  <Row label={t('live.fault')} value={status(s.fault)} />
+                  <Row label={t('live.program')} value={raw(s.program)} />
+                  <Row label={t('live.temp')} value={s.temperature != null ? `${s.temperature} °C` : '—'} />
+                  <Row label={t('live.spin')} value={s.spin != null ? `${s.spin} ${t('live.rpm')}` : '—'} />
+                  <Row label={t('live.fault')} value={fault(s.fault)} />
                 </>}
               </div>
-              {d.deviceType === 'fridge' && <p className="note">{t('live.noTarget')}</p>}
-              <p className="muted">{t('live.updated')}: {at(d.lastSeen)} · {t('live.readOnly')}</p>
+              {note?.id === d.id && <p className="note">{note.text}</p>}
+              {d.deviceType === 'fridge' && !fridgeOn && <p className="muted">{t('live.off')}</p>}
+              <p className="muted">{t('live.updated')}: {at(d.lastSeen)}</p>
             </Card>
           );
         })}

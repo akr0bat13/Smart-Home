@@ -25,6 +25,16 @@ export class HaClient {
     if (!res.ok) throw new AdapterError('upstream_error', `Home Assistant answered ${res.status}`);
     return (await res.json()) as T;
   }
+  async callService(domain: string, service: string, data: Record<string, unknown>): Promise<void> {
+    let res: Response;
+    try {
+      res = await this.doFetch(new URL(`/api/services/${domain}/${service}`, this.baseUrl), {
+        method: 'POST', headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' }, body: JSON.stringify(data), signal: AbortSignal.timeout(10_000),
+      });
+    } catch { throw new AdapterError('not_connected', 'Home Assistant is unreachable'); }
+    if (res.status === 401 || res.status === 403) throw new AdapterError('auth_failed', 'Home Assistant rejected the token');
+    if (!res.ok) throw new AdapterError('upstream_error', `Home Assistant answered ${res.status}`);
+  }
   states = () => this.get<HaEntity[]>('/api/states');
   ping = () => this.get<{ message: string }>('/api/');
 }
@@ -56,28 +66,42 @@ const xiaomiBase = (id: string, name: string, roomId: string, model: string, dev
   capabilities: [], isDemo: false, availability: online ? 'online' : 'offline', lastSeen: seen, connectionType: 'cloud', stateAccuracy: online ? 'confirmed' : 'unknown', state,
 }) as Device;
 
-/** Mijia Side-by-Side 635L (rd01j2). Ids come from the real device list; read-only, no target-temperature entities used. */
+const range = (e?: HaEntity): [number, number] | null => (e && typeof e.attributes.min === 'number' && typeof e.attributes.max === 'number' ? [e.attributes.min, e.attributes.max] : null);
+
+/** Mijia Side-by-Side 635L (rd01j2). Measured temperatures (sensor) and targets (number) are separate fields and never substituted for each other. */
 export function mapFridge(all: HaEntity[]): Device | null {
   const t = pick(all, 'rd01j2', 'p_3_1'), z = pick(all, 'rd01j2', 'p_4_1'), door = pick(all, 'rd01j2', 'p_10_11');
+  const tt = pick(all, 'rd01j2', 'p_3_2'), zt = pick(all, 'rd01j2', 'p_4_2'), mode = pick(all, 'rd01j2', 'p_2_2');
   if (!t && !z) return null;
-  const seen = [t, z, door].filter(Boolean).map((e) => e!.last_changed ?? e!.last_updated).sort().pop() ?? '';
+  const seen = [t, z, door, tt, zt, mode].filter(Boolean).map((e) => e!.last_changed ?? e!.last_updated).sort().pop() ?? '';
   return xiaomiBase('fridge', 'Mijia Refrigerator Side-by-Side 635L', 'kitchen', 'rd01j2', 'fridge', !OFFLINE.has(t?.state ?? 'unknown'), seen, {
-    fridgeTemp: num(t), freezerTemp: num(z), doorStatusRaw: txt(door), fault: txt(pick(all, 'rd01j2', 'p_2_1')),
-    defrost: txt(pick(all, 'rd01j2', 'p_10_1')),
+    fridgeTemp: num(t), freezerTemp: num(z), fridgeTarget: num(tt), freezerTarget: num(zt), fridgeTargetRange: range(tt), freezerTargetRange: range(zt),
+    mode: txt(mode), modeOptions: mode?.attributes.options ?? null,
+    // Door code semantics are not confirmed by the MIoT spec or by observation yet: raw only, never interpreted.
+    doorStatusRaw: txt(door), fault: txt(pick(all, 'rd01j2', 'p_2_1')), defrost: txt(pick(all, 'rd01j2', 'p_10_1')),
   });
 }
+
+const PHASE: Record<string, string> = { Running: 'running', Standby: 'idle', Off: 'idle', Paused: 'paused', Completed: 'done', 'Delayed start': 'delayed' };
 
 /** Mijia Front Load Washer Dryer 10.5 kg (f35th). */
 export function mapWasher(all: HaEntity[]): Device | null {
   const st = pick(all, 'f35th', 'p_2_2');
   if (!st) return null;
   const run = pick(all, 'f35th', 'p_2_11');
+  const raw = txt(st);
   return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'f35th', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
-    status: txt(st), runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
-    remainingMin: num(pick(all, 'f35th', 'p_2_10')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
+    statusRaw: raw, status: (raw && PHASE[raw]) || 'unknown', runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
+    remainingMin: num(pick(all, 'f35th', 'p_2_10')), program: txt(pick(all, 'f35th', 'p_2_3')), temperature: txt(pick(all, 'f35th', 'p_2_5')),
+    spin: txt(pick(all, 'f35th', 'p_2_7')), dryLevel: txt(pick(all, 'f35th', 'p_2_26')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),
   });
 }
+
+/** Entity ids the owner-approved fridge commands may write. Resolved on the server, never taken from the client. */
+export const fridgeTargets = (all: HaEntity[]) => ({
+  fridge: pick(all, 'rd01j2', 'p_3_2'), freezer: pick(all, 'rd01j2', 'p_4_2'), mode: pick(all, 'rd01j2', 'p_2_2'),
+});
 
 /** Gateway adapter, read-only phase: discovery and state; every command is refused until the owner approves a device. */
 export class HomeAssistantAdapter implements IntegrationAdapter {

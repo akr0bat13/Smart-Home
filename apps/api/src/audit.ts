@@ -12,14 +12,14 @@ const ACTIONS: Record<string, string> = {
   'POST /api/security/arm': 'security.arm', 'POST /api/security/disarm': 'security.disarm', 'POST /api/security/siren': 'security.siren',
   'PATCH /api/automations/:id': 'automation.toggle', 'POST /api/automations/:id/run': 'automation.run',
   'PUT /api/integrations/:id/credentials': 'integration.credentials', 'DELETE /api/integrations/:id/credentials': 'integration.remove',
-  'POST /api/mode': 'mode.switch', 'POST /api/demo/reset': 'demo.reset',
+  'POST /api/live/devices/:id/commands': 'live.command', 'POST /api/mode': 'mode.switch', 'POST /api/demo/reset': 'demo.reset',
   'PATCH /api/members/:id': 'member.update', 'POST /api/members/:id/block': 'member.block', 'POST /api/members/:id/unblock': 'member.unblock',
   'DELETE /api/members/:id': 'member.revoke', 'POST /api/members/:id/reset-link': 'member.resetLink',
   'POST /api/invitations': 'invite.create', 'DELETE /api/invitations/:id': 'invite.revoke',
 };
 
 /** Only these request-body keys may be copied into the log. Passwords and tokens are never among them. */
-const META_KEYS = ['type', 'on', 'value', 'role', 'mode', 'enabled', 'roomId', 'zoneId', 'minutes', 'email', 'grants', 'denies', 'roomIds'];
+const META_KEYS = ['type', 'on', 'value', 'role', 'mode', 'enabled', 'roomId', 'zoneId', 'minutes', 'zone', 'email', 'grants', 'denies', 'roomIds'];
 const SENSITIVE = /pass|token|secret|key/i;
 
 export function safeMeta(body: unknown): Record<string, unknown> {

@@ -98,6 +98,22 @@ export class LiveHub extends EventEmitter {
   }
   stop() { this.stopped = true; if (this.timer) clearInterval(this.timer); this.ws?.close(); }
 
+  get entityList() { return [...this.entities.values()]; }
+  get haClient() { return this.client; }
+
+  /** Resolves true once the gateway reports a state satisfying `ok`; false on timeout. Uses the event feed, or REST every 2 s while it is down. */
+  async waitFor(entityId: string, ok: (e: HaEntity) => boolean, ms: number): Promise<boolean> {
+    const end = this.now() + ms;
+    let rest = 0;
+    while (this.now() < end) {
+      const e = this.entities.get(entityId);
+      if (e && ok(e)) return true;
+      if (!this.socketUp && this.client && this.now() - rest > 2000) { rest = this.now(); await this.client.states().then((all) => this.load(all), () => undefined); }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    return false;
+  }
+
   meta() { return { syncedAt: this.syncedAt, fullSyncAt: this.fullSyncAt, error: this.error, socketUp: this.socketUp }; }
 
   devices(): Device[] {
