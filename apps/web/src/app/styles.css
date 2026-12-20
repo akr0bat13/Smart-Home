@@ -239,3 +239,7 @@ progress { width: 100%; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field select, .field input { min-height: 40px; }
 .stack { display: grid; gap: 10px; margin-top: 12px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border, #333); background: transparent; color: inherit; min-height: 40px; }
+.chip-on { background: var(--accent, #5cc8a0); color: #0b1410; border-color: transparent; }

@@ -16,6 +16,8 @@ const DURATIONS = ['5', '10', '15', '20'] as const;
 const dur = (sec: number | null, unit: string, secUnit: string) => (sec == null ? '—' : sec < 120 ? `${sec} ${secUnit}` : `${Math.round(sec / 60)} ${unit}`);
 
 type Hist = Awaited<ReturnType<typeof api.irrigationHistory>>;
+const PRESETS = ['2', '5', '10', '15', '30', '60'];
+
 function HistoryCard({ data }: { data: Hist }) {
   const { t, lang } = useT();
   const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
@@ -69,7 +71,11 @@ function LiveGarden({ device }: { device: Device }) {
   const canStart = perms.includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
   const hist = useQuery({ queryKey: ['irr-history'], queryFn: api.irrigationHistory, enabled: perms.includes('irrigation.analytics'), refetchInterval: open ? 20_000 : 120_000 });
   const [note, setNote] = useState('');
-  const [mins, setMins] = useState('2');
+  const [choice, setChoice] = useState('2');
+  const [custom, setCustom] = useState('');
+  const maxMin = snapshot?.irrigationMaxMin ?? 60;
+  const mins = choice === 'other' ? custom : choice;
+  const validMin = Number.isInteger(Number(mins)) && Number(mins) >= 1 && Number(mins) <= maxMin && mins !== '';
   const send = async (cmd: object) => {
     setNote(t('live.pending'));
     try { await api.liveCommand(device.id, cmd); setNote(t('live.confirmed')); }
@@ -93,13 +99,19 @@ function LiveGarden({ device }: { device: Device }) {
           </dl>
           {canStop && open !== false && <button type="button" className="btn" disabled={dead} onClick={() => void send({ type: 'irrigation_stop' })}><Square size={16} />{t('garden.stop')}</button>}
           {(canDuration || canStart) && (
-            <div className="ctl-row"><span className="ctl-label">{t('garden.duration')}</span>
-              <input type="number" min={1} max={240} value={mins} aria-label={t('garden.customMin')} style={{ width: 64 }} onChange={(e) => e.target.value && setMins(String(Math.max(1, Math.min(240, Math.round(Number(e.target.value))))))} />
-              <Segmented label={t('garden.duration')} value={mins} onChange={(v) => { setMins(v); if (!canStart) void send({ type: 'irrigation_duration', minutes: Number(v) }); }} disabled={dead}
-                options={['2', '5', '10', '15', '30', '60'].map((m) => ({ value: m, label: `${m} ${t('unit.min')}` }))} />
+            <div className="stack">
+              <span className="ctl-label">{t('garden.duration')}</span>
+              <div className="chips" role="radiogroup" aria-label={t('garden.duration')}>
+                {[...PRESETS.filter((m) => Number(m) <= maxMin), 'other'].map((m) => (
+                  <button key={m} type="button" role="radio" aria-checked={choice === m} className={choice === m ? 'chip chip-on' : 'chip'} disabled={dead}
+                    onClick={() => { setChoice(m); if (!canStart && m !== 'other') void send({ type: 'irrigation_duration', minutes: Number(m) }); }}>{m === 'other' ? t('garden.other') : `${m} ${t('unit.min')}`}</button>
+                ))}
+              </div>
+              {choice === 'other' && <label className="field"><span className="muted">{t('garden.customMin')} (1–{maxMin})</span>
+                <input type="number" inputMode="numeric" min={1} max={maxMin} value={custom} onChange={(e) => setCustom(e.target.value)} aria-invalid={!validMin} /></label>}
             </div>
           )}
-          {canStart && open === false && <button type="button" className="btn btn-lg" disabled={dead} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')} · {mins} {t('unit.min')}</button>}
+          {canStart && open === false && <button type="button" className="btn btn-lg" disabled={dead || !validMin} onClick={() => void send({ type: 'irrigation_start', minutes: Number(mins) })}><Play size={16} />{t('garden.run')}{validMin ? ` · ${mins} ${t('unit.min')}` : ''}</button>}
           {note && <p className="muted">{note}</p>}
           {!canStart && open !== true && <p className="note">{t(perms.includes('irrigation.start') ? 'garden.startOff' : 'garden.startNoRight')}</p>}
           {open === true && <p className="note">{t('garden.alreadyRunning')}</p>}

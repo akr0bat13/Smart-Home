@@ -106,6 +106,8 @@ export interface Snapshot {
   integrations: IntegrationStatus[];
   /** Live mode only: groups of real commands the owner switched on. */
   liveCommands?: string[];
+  /** Longest irrigation run the server accepts (IRRIGATION_MAX_MIN). */
+  irrigationMaxMin?: number;
 }
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);

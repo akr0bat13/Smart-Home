@@ -14,7 +14,7 @@ import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
-import { CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, permissionOf, runLiveCommand } from './live/commands.js';
+import { MAX_RUN_MIN, CAPABILITIES, capabilityOf, enabledCapabilities, globalLock, liveCommandSchema, permissionOf, runLiveCommand } from './live/commands.js';
 import type { LiveHub } from './live/hub.js';
 import type { Vault } from './integrations/vault.js';
 import type { DemoSandboxes } from './sandboxes.js';
@@ -76,7 +76,7 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
       energy: null, weather: null, security: null, automations: [],
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
-      liveCommands: await enabledCapabilities(db, req.principal!.homeId),
+      liveCommands: await enabledCapabilities(db, req.principal!.homeId), irrigationMaxMin: MAX_RUN_MIN,
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
     }, who(req), false);
   };
