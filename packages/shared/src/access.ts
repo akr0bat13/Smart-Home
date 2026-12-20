@@ -13,7 +13,7 @@ export const PERMISSIONS = {
   'irrigation.view': { group: 'irrigation' }, 'irrigation.control': { group: 'irrigation' }, 'irrigation.configure': { group: 'irrigation' },
   'irrigation.start': { group: 'irrigation' }, 'irrigation.duration': { group: 'irrigation' }, 'irrigation.weather': { group: 'irrigation' }, 'irrigation.analytics': { group: 'irrigation' }, 'irrigation.stop': { group: 'irrigation' }, 'irrigation.schedule': { group: 'irrigation' },
   'fridge.temperature': { group: 'appliances' }, 'fridge.mode': { group: 'appliances' },
-  'washer.settings': { group: 'appliances' }, 'washer.start': { group: 'appliances', sensitive: true }, 'washer.delay': { group: 'appliances', sensitive: true },
+  'washer.settings': { group: 'appliances' }, 'washer.stop': { group: 'appliances', sensitive: true }, 'washer.start': { group: 'appliances', sensitive: true }, 'washer.delay': { group: 'appliances', sensitive: true },
   'sensors.view': { group: 'security' },
   'cameras.view': { group: 'security', sensitive: true }, 'cameras.control': { group: 'security', sensitive: true },
   'security.view': { group: 'security', sensitive: true }, 'security.arm': { group: 'security', sensitive: true },
@@ -41,7 +41,7 @@ export const ROLE_DEFAULTS: Record<Role, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: [
     ...viewAll, 'lighting.control', 'climate.control', 'appliances.control', 'irrigation.control', 'irrigation.configure',
-    'irrigation.start', 'irrigation.stop', 'irrigation.duration', 'irrigation.schedule', 'irrigation.weather', 'irrigation.analytics', 'fridge.temperature', 'fridge.mode', 'washer.settings',
+    'irrigation.start', 'irrigation.stop', 'irrigation.duration', 'irrigation.schedule', 'irrigation.weather', 'irrigation.analytics', 'fridge.temperature', 'fridge.mode', 'washer.settings', 'washer.stop',
     'automations.view', 'automations.execute', 'automations.manage', 'rooms.manage', 'devices.manage', 'settings.manage',
     'integrations.view', 'integrations.manage',
   ],

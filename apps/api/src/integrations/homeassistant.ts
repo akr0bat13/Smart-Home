@@ -84,17 +84,29 @@ export function mapFridge(all: HaEntity[]): Device | null {
 
 const PHASE: Record<string, string> = { Running: 'running', Standby: 'idle', Off: 'idle', Paused: 'paused', Completed: 'done', 'Delayed start': 'delayed' };
 
+const pickD = (all: HaEntity[], domain: string, prop: string) => all.find((e) => e.entity_id.startsWith(`${domain}.`) && e.entity_id.includes('_f35th_') && e.entity_id.endsWith(`_${prop}`));
+/** Washer entities that commands may write. Resolved on the server from the gateway's own entity list; nothing is assumed to exist. */
+export const washerEntities = (all: HaEntity[]) => ({
+  status: pick(all, 'f35th', 'p_2_2'), door: pick(all, 'f35th', 'p_2_9'), fault: pick(all, 'f35th', 'p_2_4'),
+  program: pickD(all, 'select', 'p_2_3'), temperature: pickD(all, 'select', 'p_2_5'), spin: pickD(all, 'select', 'p_2_7'), drying: pickD(all, 'select', 'p_2_26'),
+  delay: pickD(all, 'number', 'p_2_17'), start: pickD(all, 'button', 'a_2_2'), pause: pickD(all, 'button', 'a_2_3'), stop: pickD(all, 'button', 'a_2_1'),
+});
+const opts = (e?: HaEntity) => (Array.isArray(e?.attributes.options) ? (e!.attributes.options as string[]) : null);
+
 /** Mijia Front Load Washer Dryer 10.5 kg (f35th). */
 export function mapWasher(all: HaEntity[]): Device | null {
   const st = pick(all, 'f35th', 'p_2_2');
   if (!st) return null;
   const run = pick(all, 'f35th', 'p_2_11');
   const raw = txt(st);
+  const w = washerEntities(all);
   return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'WD105MJA10TH', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
     statusRaw: raw, status: (raw && PHASE[raw]) || 'unknown', runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
     remainingMin: num(pick(all, 'f35th', 'p_2_10')), program: txt(pick(all, 'f35th', 'p_2_3')), temperature: txt(pick(all, 'f35th', 'p_2_5')),
     spin: txt(pick(all, 'f35th', 'p_2_7')), dryLevel: txt(pick(all, 'f35th', 'p_2_26')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),
+    // what the gateway really exposes for writing (the UI shows only these)
+    can: { program: opts(w.program), temperature: opts(w.temperature), spin: opts(w.spin), drying: opts(w.drying), delayRange: range(w.delay), delayMin: num(w.delay), start: !!w.start, pause: !!w.pause, stop: !!w.stop },
   });
 }
 

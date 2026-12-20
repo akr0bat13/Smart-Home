@@ -4,12 +4,12 @@ import { AdapterError } from '../adapters/types.js';
 import { fridgeTargets } from '../integrations/homeassistant.js';
 import type { Db } from '../db/index.js';
 import type { LiveHub } from './hub.js';
+import { runWasher, type WasherCommand } from './washer.js';
 
 /**
  * Explicit allowlist of real commands. There is no generic "call any HA service" path.
  * Each capability is OFF until the owner enables it in the app (table live_capabilities).
  * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
- * Not implemented on purpose: washer start / stop / pause, irrigation (waiting for separate approval).
  */
 export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
@@ -17,17 +17,20 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('irrigation_duration'), minutes: z.number().int().min(1) }),
   z.object({ type: z.literal('irrigation_start'), minutes: z.number().int().min(1) }),
   z.object({ type: z.literal('irrigation_stop') }),
+  z.object({ type: z.literal('washer_set'), param: z.enum(['program', 'temperature', 'spin', 'drying']), value: z.string().min(1).max(60) }),
+  z.object({ type: z.literal('washer_delay'), minutes: z.number().int().min(0) }),
+  z.object({ type: z.literal('washer_action'), action: z.enum(['start', 'pause', 'stop']) }),
 ]);
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
-export const capabilityOf = (c: LiveCommand) => CAP[c.type];
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -45,7 +48,8 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
   const client = hub.haClient;
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
   const irrigation = cmd.type === 'irrigation_duration' || cmd.type === 'irrigation_stop' || cmd.type === 'irrigation_start';
-  if (device.deviceType !== (irrigation ? 'irrigation' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
+  const washer = cmd.type.startsWith('washer_');
+  if (device.deviceType !== (irrigation ? 'irrigation' : washer ? 'washer' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
   if (device.availability !== 'online' || (device.stale && !irrigation)) throw new AdapterError('not_connected', 'device is offline');
   if (inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
   if (irrigation) {
@@ -64,6 +68,12 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
     } finally { inFlight.delete(device.id); }
   }
 
+  if (washer) {
+    inFlight.add(device.id);
+    try { return await runWasher(hub, cmd as WasherCommand, confirmMs); } finally { inFlight.delete(device.id); }
+  }
+
+  if (cmd.type !== 'fridge_target' && cmd.type !== 'fridge_mode') throw new AdapterError('unsupported', 'command not supported');
   const t = fridgeTargets(hub.entityList);
   inFlight.add(device.id);
   try {

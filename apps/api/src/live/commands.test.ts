@@ -138,3 +138,39 @@ it('water use: measured from the counter delta; a missing reading is unknown, ne
   expect(ended[1]).toMatchObject({ liters: null, litersQuality: 'unknown' });
   hub.stop();
 }, 30000);
+
+function washerRig(status: string, door: string) {
+  const e = (id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id: id, state, attributes, last_updated: '2026-12-20T07:00:00Z' });
+  const base = (st: string) => [
+    e('sensor.w_f35th_status_p_2_2', st), e('sensor.w_f35th_door_state_p_2_9', door), e('sensor.w_f35th_fault_p_2_4', 'No Faults'),
+    e('select.w_f35th_target_temperature_p_2_5', '40', { options: ['0', '30', '40', '60'] }),
+    e('number.w_f35th_reservation_left_time_p_2_17', '0', { min: 0, max: 2880 }),
+    e('button.w_f35th_start_wash_a_2_2', 'unknown'), e('button.w_f35th_stop_washing_a_2_1', 'unknown'),
+  ];
+  const calls: unknown[] = [];
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const client = { states: async () => base(status), callService: async (d: string, s: string, data: { entity_id: string; option?: string }) => {
+    calls.push([d, s, data.entity_id, data.option]);
+    if (s === 'press' && data.entity_id.includes('start')) hub.setEntities(base('Running'));
+    if (s === 'select_option') hub.setEntities([...base(status).filter((x) => x.entity_id !== data.entity_id), e(data.entity_id, data.option!, { options: ['0', '30', '40', '60'] })]);
+  } };
+  hub = new LiveHub(client as never);
+  hub.setEntities(base(status));
+  return { hub, calls, device: () => hub.devices().find((d) => d.deviceType === 'washer')! };
+}
+
+it('washer: start needs idle machine and closed door; settings only when idle; options must exist', async () => {
+  const open = washerRig('Standby', 'Open');
+  await expect(runLiveCommand(open.hub, open.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/door/);
+  await expect(runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '95' })).rejects.toThrow(/not available/);
+  expect(await runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '60' })).toBe('confirmed');
+  const run = washerRig('Running', 'Closed And Can Not Be Opened');
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_set', param: 'temperature', value: '30' })).rejects.toThrow(/idle/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/idle/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'pause' })).rejects.toThrow(/unsupported|not available/);
+  expect(open.calls.length + run.calls.length).toBe(1); // only the valid setting was sent
+  const ok = washerRig('Standby', 'Closed And Can Be Opened');
+  expect(await runLiveCommand(ok.hub, ok.device(), { type: 'washer_action', action: 'start' }, 3000)).toBe('confirmed');
+  await expect(runLiveCommand(ok.hub, ok.device(), { type: 'washer_delay', minutes: 5000 })).rejects.toThrow(/0\.\.2880/);
+}, 20000);

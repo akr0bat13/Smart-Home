@@ -16,13 +16,45 @@ type Live = Record<string, string | number | null | [number, number] | string[]>
 const Row = ({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) => (
   <div><span className="muted">{label}</span><strong>{value}</strong>{note && <span className="muted">{note}</span>}</div>);
 
+type WasherCan = { program: string[] | null; temperature: string[] | null; spin: string[] | null; drying: string[] | null; delayRange: [number, number] | null; delayMin: number | null; start: boolean; pause: boolean; stop: boolean };
+
+/** Only what the gateway exposes for this machine, and only what the owner enabled and the user may do. */
+function WasherControls({ d, on, send }: { d: Device; on: (cap: string) => boolean; send: (d: Device, cmd: object) => Promise<void> }) {
+  const { t } = useT();
+  const s = d.state as { can?: WasherCan; statusRaw?: string; program?: string; temperature?: string; spin?: string; dryLevel?: string };
+  const can = s.can;
+  if (!can) return null;
+  const idle = s.statusRaw === 'Standby';
+  const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null, current?: string | null) => options && on('washer.settings') && (
+    <label className="ctl-row" key={param}><span className="ctl-label">{label}</span>
+      <select value={current ?? ''} disabled={!idle} onChange={(e) => void send(d, { type: 'washer_set', param, value: e.target.value })}>
+        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>);
+  const btn = (action: 'start' | 'pause' | 'stop', cap: string, Icon: typeof Play, enabled: boolean) => enabled && on(cap) && (
+    <button type="button" className={action === 'start' ? 'btn' : 'btn btn-quiet'} onClick={() => void send(d, { type: 'washer_action', action })}><Icon size={16} />{t(`washer.${action}`)}</button>);
+  return (
+    <div className="stack">
+      {sel('program', t('live.program'), can.program, s.program)}
+      {sel('temperature', t('live.temp'), can.temperature, s.temperature)}
+      {sel('spin', t('live.spin'), can.spin, s.spin)}
+      {sel('drying', t('washer.drying'), can.drying, s.dryLevel)}
+      {can.delayRange && on('washer.delay') && (
+        <label className="ctl-row"><span className="ctl-label">{t('washer.delay')}</span>
+          <input type="number" min={can.delayRange[0]} max={can.delayRange[1]} defaultValue={can.delayMin ?? 0} disabled={!idle} style={{ width: 90 }} aria-label={t('washer.delay')}
+            onBlur={(e) => Number(e.target.value) !== (can.delayMin ?? 0) && void send(d, { type: 'washer_delay', minutes: Number(e.target.value) })} /> <span className="muted">{t('unit.min')}</span></label>)}
+      <div className="ctl-row">{btn('start', 'washer.start', Play, can.start)}{btn('pause', 'washer.stop', Square, can.pause)}{btn('stop', 'washer.stop', Square, can.stop)}</div>
+      {!idle && <p className="muted">{t('washer.idleOnly')}</p>}
+    </div>
+  );
+}
+
 /** Real devices: same card layout as the demo, values only from the gateway. Controls appear only for commands the owner enabled on the server. */
 function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
   const { t, lang } = useT();
   const { snapshot } = useHome();
   const [note, setNote] = useState<{ id: string; text: string } | null>(null);
-  const canControl = (snapshot?.access.permissions ?? []).includes('appliances.control');
-  const fridgeOn = canControl && (snapshot?.liveCommands ?? []).includes('fridge.temperature');
+  const perms = snapshot?.access.permissions ?? [];
+  const on = (cap: string) => perms.includes(cap as never) && (snapshot?.liveCommands ?? []).includes(cap);
+  const fridgeOn = on('fridge.temperature');
   const label = (v: unknown) => (v == null ? t('st.unknown') : statusKey(v) === 'st.unknown' ? <>{t('st.unknown')}<small className="muted"> ({t('st.code')}: {String(v)})</small></> : t(statusKey(v)));
   // Faults carry the manufacturer's own text (with the error code); only "No faults" is translated.
   const fault = (v: unknown) => (v == null ? t('st.unknown') : v === 'No Faults' ? t('st.noFaults') : String(v));
@@ -62,7 +94,10 @@ function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
                   {target('fridge')}
                   <Row label={`${t('fridge.freezer')} · ${t('live.measured')}`} value={raw(s.freezerTemp, ' °C')} />
                   {target('freezer')}
-                  <Row label={t('live.mode')} value={label(s.mode)} />
+                  {on('fridge.mode') && Array.isArray(s.modeOptions) && !dead
+                    ? <div><span className="muted">{t('live.mode')}</span>
+                        <Segmented label={t('live.mode')} value={String(s.mode ?? '')} onChange={(value) => void send(d, { type: 'fridge_mode', value })} options={(s.modeOptions as string[]).map((m) => ({ value: m, label: m }))} /></div>
+                    : <Row label={t('live.mode')} value={label(s.mode)} />}
                   <Row label={t('st.fridgeDoor')} value={t('st.unknown')} note={s.doorStatusRaw != null ? `${t('st.code')}: ${s.doorStatusRaw}` : undefined} />
                   <Row label={t('live.fault')} value={s.fault === '0' ? t('st.noFaults') : label(s.fault)} />
                 </> : <>
@@ -76,6 +111,7 @@ function LiveAppliances({ devices }: { devices: (Device | undefined)[] }) {
                   <Row label={t('live.fault')} value={fault(s.fault)} />
                 </>}
               </div>
+              {d.deviceType === 'washer' && !dead && <WasherControls d={d} on={on} send={send} />}
               {note?.id === d.id && <p className="note">{note.text}</p>}
               {d.deviceType === 'fridge' && !fridgeOn && <p className="muted">{t('live.off')}</p>}
               <p className="muted">{t('live.updated')}: {at(d.lastSeen)}</p>
