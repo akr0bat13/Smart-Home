@@ -8,7 +8,7 @@ const CACHE_KEY = 'sh.snapshot';
 type Cached = { snapshot: Snapshot; savedAt: number };
 
 function readCache(): Cached | undefined {
-  try { return JSON.parse(localStorage.getItem(CACHE_KEY) ?? '') as Cached; } catch { return undefined; }
+  try { const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '') as Cached; return c.snapshot?.access ? c : undefined; } catch { return undefined; }
 }
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });

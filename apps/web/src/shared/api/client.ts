@@ -23,7 +23,10 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
+  // A truncated/aborted body must fail, not pass as `{}` (it used to poison the snapshot cache).
+  const text = await res.text();
+  let data: unknown = {};
+  if (text) { try { data = JSON.parse(text); } catch { if (res.ok) throw new ApiError(res.status, 'bad_response'); } }
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
   return data as T;
 }

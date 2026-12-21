@@ -2,11 +2,11 @@ import { ROLE_DEFAULTS, effectivePermissions, type Permission, type Role, type R
 import type { MemberInput } from '../shared/api/client';
 import { useT } from '../shared/i18n';
 import { GROUPS, permsOf } from '../shared/lib/access';
+import { isoToLocalInput, localInputToIso } from '../shared/lib/datetime';
 import { Segmented } from '../shared/ui';
 import { PermissionRow } from '../shared/ui/people';
 
 const ASSIGNABLE: MemberInput['role'][] = ['admin', 'family', 'guest', 'viewer'];
-const toLocal = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
 
 /** Which rooms and devices the person may use: everything, chosen rooms, plus single devices allowed or denied (deny beats allow). */
 export function AccessScopeSelector({ value, onChange, rooms, devices }: { value: MemberInput; onChange: (v: MemberInput) => void; rooms: Room[]; devices: Device[] }) {
@@ -54,7 +54,7 @@ export function PermissionEditor({ value, onChange, rooms, devices, actorCan }: 
       <section className="card"><h2 className="sub-title">{t('acc.roomsDevices')}</h2>
         <AccessScopeSelector value={value} onChange={onChange} rooms={rooms} devices={devices} />
         <label className="field"><span>{t('members.expires')}</span>
-          <input type="datetime-local" value={toLocal(value.accessExpiresAt)} onChange={(e) => onChange({ ...value, accessExpiresAt: e.target.value ? new Date(e.target.value).toISOString() : null })} />
+          <input type="datetime-local" value={isoToLocalInput(value.accessExpiresAt)} onChange={(e) => onChange({ ...value, accessExpiresAt: localInputToIso(e.target.value) })} />
           <small className="muted">{t('members.expiresHint')}</small></label></section>
       <section className="card"><h2 className="sub-title">{t('acc.individual')}</h2><p className="muted">{t('acc.individualHint')}</p>
         {GROUPS.map((g) => (
