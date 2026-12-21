@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+:root{--bg:#0e1214;--s:#161c1f;--s2:#1f272b;--ink:#eaf0f1;--mut:#8b9a9f;--ac:#6fd3a6;--ln:#2a3438}
+*{box-sizing:border-box}body{margin:0;background:#050708;font:14px system-ui;color:var(--ink);display:flex;gap:28px;padding:24px;justify-content:center;align-items:flex-start}
+.ph{width:390px;height:780px;background:var(--bg);border-radius:36px;border:1px solid var(--ln);position:relative;overflow:hidden;padding:44px 16px 90px}
+h3{margin:0 0 4px;font-size:22px}.mut{color:var(--mut)}.lab{font-size:13px;color:var(--mut);margin:0 0 10px}
+.card{background:var(--s);border:1px solid var(--ln);border-radius:20px;padding:14px;margin:10px 0}
+.row{display:flex;gap:10px}.q{flex:1;background:var(--s);border:1px solid var(--ln);border-radius:20px;padding:14px;min-height:84px;display:grid;gap:6px;align-content:space-between}
+.q b{font-size:15px}.on{background:var(--ac);color:#06281a}.on .mut{color:#0b4f33}
+.pill{display:inline-block;padding:4px 10px;border-radius:99px;background:var(--s2);font-size:12px;margin-right:6px}
+.nav{position:absolute;left:0;right:0;bottom:0;height:78px;background:var(--s);border-top:1px solid var(--ln);display:flex;padding:8px 6px 18px}
+.nav div{flex:1;text-align:center;font-size:11px;color:var(--mut);display:grid;gap:3px;justify-items:center}.nav i{width:26px;height:26px;border-radius:9px;background:var(--s2);display:block}
+.nav .a{color:var(--ac)}.nav .a i{background:var(--ac)}
+.fab{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);width:62px;height:62px;border-radius:50%;background:var(--ac);color:#06281a;display:grid;place-items:center;font-size:30px;border:4px solid var(--bg)}
+.cap{position:absolute;top:12px;left:0;right:0;text-align:center;font-size:12px;color:var(--mut)}
+.bar{height:6px;border-radius:9px;background:var(--s2);margin-top:8px}.bar i{display:block;height:100%;width:40%;background:var(--ac);border-radius:9px}
+.stale{background:#3a2f12;color:#f2c14e;border-radius:12px;padding:8px 12px;font-size:12px;margin:8px 0}
+</style>
+<div class="ph"><div class="cap">Вариант A · нижняя навигация 5 вкладок + быстрые действия</div>
+<h3>Дом</h3><p class="lab">вт, 22 дек · 31°C, ясно</p>
+<div class="stale">Нет связи с контроллером полива 12 мин</div>
+<div class="row"><div class="q on"><b>Полив 15 мин</b><span class="mut">запустить сейчас</span></div><div class="q"><b>Стирка</b><span class="mut">готово через 24 мин</span></div></div>
+<div class="row"><div class="q"><b>Холодильник</b><span class="mut">5° / −18°</span></div><div class="q"><b>Режим «Не дома»</b><span class="mut">выключен</span></div></div>
+<div class="card"><p class="lab">Ближайшее</p><b>Утренний полив</b><p class="mut">завтра, 09:00 · 15 мин · с учётом погоды</p></div>
+<div class="card"><p class="lab">Сегодня</p><span class="pill">Вода 75 л</span><span class="pill">Солнце 4,2 кВт</span></div>
+<div class="nav"><div class="a"><i></i>Главная</div><div><i></i>Сад</div><div><i></i>Техника</div><div><i></i>Автоматизации</div><div><i></i>Ещё</div></div></div>
+
+<div class="ph"><div class="cap">Вариант B · центральная кнопка «+» (создать / быстрое действие)</div>
+<h3>Сад</h3><p class="lab">Sprinkler Controller · онлайн · батарея 100%</p>
+<div class="card"><b>Клапан закрыт</b><div class="row" style="margin-top:10px"><span class="pill">5</span><span class="pill on">15</span><span class="pill">30</span><span class="pill">Другое</span></div>
+<div class="q on" style="margin-top:12px;min-height:56px;text-align:center"><b>Запустить · 15 мин</b></div></div>
+<div class="card"><p class="lab">Расписание</p><b>Утренний полив · 09:00</b><p class="mut">Пн–Вс · учитывать погоду · включено</p><div class="bar"><i></i></div></div>
+<div class="card"><p class="lab">Расход воды · сегодня</p><b>75,2 л</b><p class="mut">данные с 09:15</p></div>
+<div class="fab">+</div>
+<div class="nav"><div><i></i>Главная</div><div class="a"><i></i>Сад</div><div></div><div><i></i>Автоматизации</div><div><i></i>Ещё</div></div></div>
+
+<div class="ph"><div class="cap">Вариант C · главный экран «по комнатам», статус-чипы сверху</div>
+<h3>Добрый день</h3><p class="lab">Всё онлайн</p>
+<div><span class="pill">Дома</span><span class="pill">Сад: пауза</span><span class="pill">Стирка: идёт</span></div>
+<div class="row" style="margin-top:12px"><div class="q"><b>Кухня</b><span class="mut">холодильник 5°</span></div><div class="q"><b>Сад</b><span class="mut">клапан закрыт</span></div></div>
+<div class="row"><div class="q"><b>Спальня</b><span class="mut">кондиционер — не подключён</span></div><div class="q"><b>Прачечная</b><span class="mut">стирка 24 мин</span></div></div>
+<div class="card"><p class="lab">Автоматизации</p><b>2 активных · следующая завтра 09:00</b></div>
+<div class="nav"><div class="a"><i></i>Дом</div><div><i></i>Комнаты</div><div><i></i>Автомат.</div><div><i></i>Энергия</div><div><i></i>Ещё</div></div></div>
