@@ -37,3 +37,26 @@ Daily on at a time; off at night; off when a door sensor reports open (needs Lif
 3. Read-only check of entities; **no command** until approved.
 4. Map to `HomeAssistantAdapter`, then a supervised power-on test chosen by the owner.
 Stop if the model is not recognised or login fails.
+
+---
+## Update 21.12.2026: source, issues, compatibility, instructions (still nothing installed)
+Read: `manifest.json`, open issues list, latest commits (GitHub API through a cached fetch; the code itself was not executed).
+
+**Project state.** Version **3.16.0**, `iot_class: cloud_polling`, no extra Python requirements, no minimum HA version in the manifest. Latest commits: 2026-05-22 (v3.16.0), 3.15.x on 2026-05-21. About 20 open issues/PRs, newest from 2026-12-17; the maintainer seems to release in bursts and several items (HA 2026.11/2026.12 deprecation warnings #103/#108) are unanswered. **Вероятно:** works but needs care after HA updates.
+
+**Relevant issues.** #96 *Invalid authentication on setup* (EU region, two accounts, **also failed with a device shared to a second account**); #91 EU API returns binary unless gzip/JSON are forced (fixed by headers; #95 PR for "Unknown error" on login); #100 *TAC-19CSD/MEI2 split AC not discovered* (a TCL model not found — same risk for TAC-BR25CSV); #97 an unsupported device without an AWS shadow can break refresh; #93 integration did not restart after power loss; #101/#102 missing timeout in setup. **Nothing about Thailand/Asia and nothing about a ban in the visible issues.** Regions seen: EU only.
+
+**Shared-device question (the owner's plan).** The author advises a separate account with devices shared to it. Issue #96 shows sharing can fail at login/discovery for at least one user. So "control a shared AC" is **Требует проверки**, not assured. TCL Home normally shows shared devices to the second account; whether the cloud returns the AWS shadow for shared devices is unknown.
+
+**Compatibility with our HA Container.** Our image is `ghcr.io/home-assistant/home-assistant:stable` (not pinned) and already bakes one custom component (Xiaomi Home v0.5.0) into `/defaults/custom_components`. TCL can be baked in the same way from a pinned tag (`v3.16.0`) — no HACS needed. Warnings seen on HA 2026.12 are deprecations, not failures. Recommended before: pin the HA tag and keep a note of the current version.
+
+**Risks.** Unofficial cloud client → possible account lock (use the separate account); TCL could change its API at any time (no local fallback); polling adds load on TCL cloud (keep default interval); credentials (TCL Home login) will live in HA's config on the volume (covered by the backup plan; never in logs or GitHub).
+
+**Installation plan (needs the owner's "yes").**
+1. Owner creates a **new TCL Home account** (not his main one) and shares the AC to it from the TCL Home app; he confirms the AC is visible in the second account. No changes to the AC settings.
+2. Branch change in `infra/homeassistant/Dockerfile`: clone `nemesa/ha-tcl-home-unofficial-integration` at tag `v3.16.0`, copy `custom_components/tcl_home_unofficial` to `/defaults/custom_components`; `start.sh` seeds it if missing. Redeploy HA (existing volume is kept). No new Railway service.
+3. In the HA UI (temporary private access, see HA doc) add the integration "TCL Home" with the **second** account's login. The owner types the password himself.
+4. **Read-only phase:** list entities via `/api/integrations/homeassistant/entities`; do **not** call any service; the Smart Home allowlist exposes no TCL commands. Record which entities exist (power, temperature, mode, fan, swing, energy, timer, connectivity).
+5. Report to the owner; only then design commands through `HomeAssistantAdapter` with RBAC, Activity Log and device-confirmed state, and a supervised first command chosen by the owner.
+
+**Rollback.** In HA: remove the TCL integration entry; in the repo revert the Dockerfile commit and redeploy; delete the second TCL account's session/devices in TCL Home if desired. The owner's main TCL Home account is never touched. Stop immediately if login loops (#96-style) to avoid repeated failed logins.
