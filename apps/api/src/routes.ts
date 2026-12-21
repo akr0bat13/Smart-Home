@@ -5,11 +5,9 @@ import {
   homeModeSchema, inviteSchema, memberUpdateSchema, resetPasswordSchema, roomNameSchema, sirenSchema, type Permission, type ProviderConnection, type ProviderStatus,
 } from '@smart-home/shared';
 import type { Device } from '@smart-home/shared';
-import { demoVisitor, filterSnapshot } from './access/filter.js';
+import { filterSnapshot } from './access/filter.js';
 import { MemberService } from './auth/members.js';
 import { AuthError, AuthService, type Principal } from './auth/service.js';
-import { newToken } from './auth/crypto.js';
-import { secure } from './auth/plugin.js';
 import type { Db } from './db/index.js';
 import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
@@ -37,29 +35,23 @@ const quick = z.enum(['lights_off', 'ac_off']);
 
 export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler }) {
   const { db, sandboxes, auth, members, vault, hub } = deps;
-  const DEMO_COOKIE = secure() ? '__Host-sh_demo' : 'sh_demo';
 
-  // Anonymous visitors get an opaque id (not a login) that selects their private demo sandbox.
-  app.decorateRequest('demoId', '');
-  app.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/auth/') || req.principal) return;
-    let id = req.cookies[DEMO_COOKIE];
-    if (!id || !/^[\w-]{30,60}$/.test(id)) {
-      id = newToken();
-      reply.setCookie(DEMO_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: secure(), path: '/', maxAge: 86400 });
-    }
-    req.demoId = id;
+  // Every API route needs a session. Public: health check and /api/auth/* (login, invitation, password reset).
+  app.addHook('onRequest', async (req) => {
+    if (!req.url.startsWith('/api/') || req.principal || req.url === '/api/health' || req.url.startsWith('/api/auth/')) return;
+    throw new HttpError(401, 'unauthenticated');
   });
+  // Private data must never sit in a browser, WebView or proxy cache.
+  app.addHook('onSend', async (req, reply) => { if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   // Live mode never touches the demo sandbox: only account, settings and integration routes may write.
   app.addHook('onRequest', async (req) => {
     if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live|notifications|admin)(\/|$|\?)/.test(req.url))
       throw new HttpError(409, 'live_mode_read_only');
   });
-  /** The demo home of this caller: per session for signed-in users, per cookie for visitors. */
-  const S = (req: FastifyRequest): HomeStore => sandboxes.get(req.principal ? `s:${req.principal.sessionId}` : `a:${req.demoId}`);
+  /** The sandbox home of this session (test/dev only: real users run in live mode). */
+  const S = (req: FastifyRequest): HomeStore => sandboxes.get(`s:${req.principal!.sessionId}`);
 
-  /** Anonymous visitors act as owners of their own demo sandbox; signed-in users act with their real permissions. */
-  const who = (req: FastifyRequest): Principal => req.principal ?? demoVisitor;
+  const who = (req: FastifyRequest): Principal => req.principal!; // the gate above guarantees a session
   const need = (req: FastifyRequest, permission: Permission) => {
     const p = who(req);
     if (!effectivePermissions(p).has(permission)) throw new AuthError('forbidden', `missing ${permission}`);
@@ -74,7 +66,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   /** Demo mode: the visitor's sandbox. Live mode: only real devices from the gateway, nothing from the sandbox. */
   const view = async (req: FastifyRequest) => {
     const full = S(req).snapshot();
-    if (req.principal?.mode !== 'live') return filterSnapshot({ ...full, liveAvailable: hub.configured && !!req.principal }, who(req), !req.principal);
+    if (req.principal?.mode !== 'live') return filterSnapshot({ ...full, liveAvailable: hub.configured }, who(req));
     await hub.refresh();
     const devices = hub.devices();
     const used = new Set(devices.map((d) => d.roomId));
@@ -85,12 +77,11 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
       liveCommands: await enabledCapabilities(db, req.principal!.homeId), irrigationMaxMin: MAX_RUN_MIN,
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
-    }, who(req), false);
+    }, who(req));
   };
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
 
   app.get('/api/health', async () => ({ status: 'ok' }));
-  app.get('/api/meta', async () => ({ name: 'Smart Home', version: '0.2.0', liveAvailable: false }));
   app.get('/api/snapshot', async (req) => view(req));
 
   // Server-sent events: only devices the caller may see, only changes, ends after 10 min so a revoked session cannot keep listening.
@@ -107,7 +98,8 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     const onChange = (devices: Device[], meta: unknown) => send('devices', { devices: visible(devices), meta, events: events() });
     hub.on('change', onChange);
     metrics.sse++;
-    const beat = setInterval(() => res.write(': hb\n\n'), 25_000);
+    // Each heartbeat re-checks the session: logout, block or expiry closes the stream within 25 s.
+    const beat = setInterval(() => { void auth.authenticate(req.sessionToken).then((ok) => (ok ? res.write(': hb\n\n') : res.end()), () => res.end()); }, 25_000);
     const end = setTimeout(() => res.end(), 10 * 60_000);
     req.raw.on('close', () => { metrics.sse--; hub.off('change', onChange); clearInterval(beat); clearTimeout(end); });
   });
@@ -354,6 +346,12 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   });
 
   // --- per-user settings, kept in PostgreSQL
+  // The caller's own limits that the snapshot cannot show: access expiry and per-device restrictions (counts only, never names of hidden devices).
+  app.get('/api/me/access', async (req) => {
+    const p = realUser(req);
+    const [m] = await db.query<{ expires_at: Date | null }>('select expires_at from memberships where user_id = $1 and home_id = $2', [p.userId, p.homeId]);
+    return { expiresAt: m?.expires_at ? new Date(m.expires_at).toISOString() : null, rooms: p.roomIds ? { limited: true, count: p.roomIds.length } : { limited: false, count: 0 }, devices: { allowed: p.deviceAllow.length, denied: p.deviceDeny.length } };
+  });
   app.get('/api/me/settings', async (req) => {
     const p = realUser(req);
     const [row] = await db.query<{ settings: unknown }>('select settings from user_settings where user_id = $1', [p.userId]);

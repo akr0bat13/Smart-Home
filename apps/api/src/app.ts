@@ -103,7 +103,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   if (!opts.hub && hub.haClient) { scheduler.start(); const stopLog = startRuntimeLog(app.log, db, hub.haClient); app.addHook('onClose', async () => stopLog()); } // production only; tests drive tick() directly
   app.addHook('onClose', async () => scheduler.stop());
   registerAudit(app, db);
-  registerRoutes(app, { fetch: opts.fetch, weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
+  registerRoutes(app, { fetch: opts.fetch, weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth, undefined, async (actor) => (actor.mode === 'live' ? (await hub.refresh(), hub.devices()) : sandboxes.get(`s:${actor.sessionId}`).snapshot().devices)) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });

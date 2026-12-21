@@ -133,3 +133,14 @@ The table is filled from real data after the change (HA RAM, HA CPU, backend RAM
 | Railway usage (get-bill) | $3.09 | $3.12 | | | |
 
 Switched 2026-12-21 12:47 Bangkok (`HA_CONFIG_PROFILE=minimal`, deployment c9ebc50f). Rollback: set the variable to `default` and redeploy with a commit that contains start.sh. Note: changing a variable on this service auto-deploys the stale `main` branch ("Initial commit", Railpack, fails harmlessly); always follow with `redeploy` of the feature commit.
+
+## +1 h check (21 Dec 2026, 13:59 Bangkok)
+
+| Item | Value |
+|---|---|
+| Services (app, Postgres, homeassistant) | all deployments SUCCESS, no failed or restarted deployments since 12:58 |
+| HA deployment | unchanged since the merge deploy (05:58Z), no new restarts |
+| Usage / projected | $3.15 / $6.58 (was $3.12 / $6.54 at the minimal-profile check) |
+| HA / backend / Postgres RAM and CPU | not sampled this time (no metrics tool in this session); the 632 MB HA figure stays the last measurement. To be sampled at +24 h |
+
+No deviations.

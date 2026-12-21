@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Star } from 'lucide-react';
+import { ChevronRight, Star } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useDeviceCommand } from '../../shared/api/home';
 import { useT } from '../../shared/i18n';
@@ -9,7 +9,7 @@ import { type AcState, type FridgeState, type IrrigationState, type WasherState,
 import { DeviceIcon } from './DeviceIcon';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
-export function DeviceCard({ device, starred, onStar }: { device: Device; starred?: boolean; onStar?: () => void }) {
+export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
   const connected = isConnected(device);
@@ -31,8 +31,7 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
       break;
     }
     case 'camera':
-      line = s.privacy ? t('security.privacyOn') : t('state.online');
-      control = <Toggle label={t('security.privacy')} checked={Boolean(s.privacy)} onChange={(on) => send({ type: 'privacy', on })} />;
+      line = connected ? t('state.online') : t('state.notConnected'); // status only: no privacy switch until cameras are approved
       link = '/security';
       break;
     case 'door_sensor':
@@ -63,10 +62,11 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
   }
 
   return (
-    <article className={`device ${connected ? '' : 'device-off'}`}>
+    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''}`}
+      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) onOpen(); } : undefined}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
-        {link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>}
+        {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>
         {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
         {device.deviceType === 'light' && Boolean(s.on) && (
@@ -84,6 +84,7 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
         </button>
       )}
       {!connected && <Pill tone="off">{t('state.notConnected')}</Pill>}
+      {onOpen && <button type="button" className="device-go" aria-label={`${t(device.name)}: ${t('rooms.more')}`} onClick={onOpen}><ChevronRight size={20} aria-hidden /></button>}
     </article>
   );
 }

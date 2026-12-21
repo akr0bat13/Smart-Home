@@ -1,17 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Command, Device, Snapshot } from '@smart-home/shared';
-import { api } from './client';
+import { api, authEvents } from './client';
+import { useSession } from './session';
 import { useT } from '../i18n';
 
 const CACHE_KEY = 'sh.snapshot';
-type Cached = { snapshot: Snapshot; savedAt: number };
+export const clearPrivateCache = () => localStorage.removeItem(CACHE_KEY);
+type Cached = { snapshot: Snapshot; savedAt: number; userId: string };
 
-function readCache(): Cached | undefined {
-  try { return JSON.parse(localStorage.getItem(CACHE_KEY) ?? '') as Cached; } catch { return undefined; }
+/** The offline copy belongs to one user: anyone else (or nobody) gets nothing. */
+function readCache(userId: string | undefined): Cached | undefined {
+  try { const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '') as Cached; return userId && c.userId === userId && c.snapshot?.access ? c : undefined; } catch { return undefined; }
 }
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+// An expired or revoked session drops every private copy at once; the app then shows the login screen.
+authEvents.onExpired = () => { clearPrivateCache(); queryClient.clear(); queryClient.setQueryData(['session'], { authenticated: false, user: null }); };
 
 function Toast({ text }: { text: string }) {
   const { t } = useT();
@@ -64,14 +69,16 @@ export function useLiveStream() {
 export function useHome() {
   const qc = useQueryClient();
   const toast = useToast();
-  const cached = readCache();
+  const { user } = useSession();
+  const cached = readCache(user?.id);
   const q = useQuery({
     queryKey: ['snapshot'],
     queryFn: async () => {
       const s = await api.snapshot();
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ snapshot: s, savedAt: Date.now() } satisfies Cached));
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ snapshot: s, savedAt: Date.now(), userId: user!.id } satisfies Cached));
       return s;
     },
+    enabled: !!user,
     initialData: cached?.snapshot,
     initialDataUpdatedAt: cached?.savedAt,
     // Demo polls fast. Live is pushed over SSE; polling stays as a slower fallback (30 s, 60 s while the stream is up).

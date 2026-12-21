@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ROLE_RANK, effectivePermissions, isPermission, type AccessProfile, type Permission,
+  ROLE_RANK, canSeeDevice, effectivePermissions, isPermission, type AccessProfile, type Device, type Permission,
 } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
 import { hashPassword, hashToken, newToken, passwordProblem } from './crypto.js';
@@ -26,7 +26,8 @@ const forbidden = (msg: string) => new AuthError('forbidden', msg);
 
 /** Account management. Every method re-checks the actor's own rights: no escalation, no touching peers. */
 export class MemberService {
-  constructor(private db: Db, private auth: AuthService, private clock: () => Date = () => new Date()) {}
+  /** `devices` is the server's own list of the actor's devices; without it device ids cannot be checked and any change to them is refused. */
+  constructor(private db: Db, private auth: AuthService, private clock: () => Date = () => new Date(), private devices: (actor: Principal) => Promise<Device[]> = async () => []) {}
 
   private require(actor: Principal, permission: Permission) {
     if (!effectivePermissions(actor).has(permission)) throw forbidden(`missing ${permission}`);
@@ -40,6 +41,23 @@ export class MemberService {
     if (bad) throw forbidden('unknown permission');
     if (target.grants.some((p) => !mine.has(p as Permission))) throw forbidden('cannot grant what you do not have');
     if (target.role === 'guest' && (!target.roomIds || target.roomIds.length === 0)) throw forbidden('guest needs at least one room');
+  }
+
+  /**
+   * Device ids are references, not free text: a new id must exist in the server's device list, lists must not repeat or contradict themselves,
+   * and an allowed device must be one the actor can see. Ids already stored are left alone (never auto-cleaned, so nothing widens silently).
+   */
+  private async assertDeviceRefs(actor: Principal, target: MemberInput, current?: { allow: string[]; deny: string[] }) {
+    const { deviceAllow: allow, deviceDeny: deny } = target;
+    if (new Set(allow).size !== allow.length || new Set(deny).size !== deny.length || allow.some((id) => deny.includes(id))) throw forbidden('device lists repeat or conflict');
+    const added = [...allow.filter((id) => !current?.allow.includes(id)).map((id) => [id, true] as const), ...deny.filter((id) => !current?.deny.includes(id)).map((id) => [id, false] as const)];
+    if (added.length === 0) return;
+    const known = new Map((await this.devices(actor)).map((d) => [d.id, d]));
+    for (const [id, needsView] of added) {
+      const d = known.get(id);
+      if (!d) throw forbidden('unknown device');
+      if (needsView && !canSeeDevice(actor, d)) throw forbidden('device is outside your access');
+    }
   }
 
   async list(actor: Principal): Promise<Member[]> {
@@ -57,6 +75,7 @@ export class MemberService {
   async invite(actor: Principal, input: MemberInput & { email: string; name: string }) {
     this.require(actor, 'users.manage');
     this.assertCanSet(actor, input);
+    await this.assertDeviceRefs(actor, input);
     const email = input.email.trim().toLowerCase();
     const [exists] = await this.db.query('select 1 from users where lower(email) = $1', [email]);
     if (exists) throw new AuthError('forbidden', 'already_member');
@@ -120,6 +139,7 @@ export class MemberService {
       accessExpiresAt: patch.accessExpiresAt !== undefined ? patch.accessExpiresAt : t.expires_at ? (t.expires_at as Date).toISOString() : null,
     };
     this.assertCanSet(actor, next);
+    await this.assertDeviceRefs(actor, next, { allow: t.device_allow as string[], deny: t.device_deny as string[] });
     await this.db.query(
       'update memberships set role=$3, grants=$4, denies=$5, room_ids=$6, device_allow=$7, device_deny=$8, expires_at=$9 where user_id=$1 and home_id=$2',
       [userId, actor.homeId, next.role, next.grants, next.denies, next.roomIds, next.deviceAllow, next.deviceDeny, next.accessExpiresAt]);

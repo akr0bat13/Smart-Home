@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { LiveHub } from './hub.js';
-import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, nextRun, plannedOn } from './schedule.js';
+import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn } from './schedule.js';
 import type { WeatherNow } from './weather.js';
 
 const sch: Schedule = { id: 's', name: 'Утренний', start_time: '07:00', minutes: 15, days: [1, 3, 5], once_date: null, weather: true, enabled: true, enabled_at: null };
@@ -17,6 +17,15 @@ it('plans in Asia/Bangkok: Mon/Wed/Fri 07:00, next run skips other days', () => 
 
 const ok: Ctx = { s: sch, set: DEFAULT_SETTINGS, planned: bkk('2026-12-21T07:00:00'), now: bkk('2026-12-21T07:00:10'), ownerAuto: true, startEnabled: true, locked: false, creatorMayStart: true,
   device: { online: true, valve: false, conflict: false }, weather: { fresh: true, hourly: [] }, past: { mm: 0, hours: 12 } };
+it('decide: rain now (model) skips only when a rain rule is kept on, and never from probability alone', () => {
+  const raining = { fresh: true, hourly: [], rainingNow: true };
+  expect(decide({ ...ok, weather: raining }).result).toBe('skipped_rain_now');
+  expect(decide({ ...ok, weather: raining, set: { ...DEFAULT_SETTINGS, past_enabled: false, forecast_enabled: false } }).result).toBe('start');
+  expect(decide({ ...ok, weather: { fresh: true, hourly: [], rainingNow: false } }).result).toBe('start');
+  expect(isRainingNow({ current: { condition: 'cloudy', temperature: 1, humidity: 1, windSpeed: 1, unit: '', windUnit: '', precipitation: 0 } })).toBe(false);
+  expect(isRainingNow({ current: { condition: 'cloudy', temperature: 1, humidity: 1, windSpeed: 1, unit: '', windUnit: '', precipitation: 0.3 } })).toBe(true);
+});
+
 it('decide: owner switch, device, busy valve and weather each skip with their own reason', () => {
   expect(decide(ok).result).toBe('start');
   expect(decide({ ...ok, ownerAuto: false }).result).toBe('skipped_owner_off');
@@ -43,6 +52,7 @@ const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdow
 const valve = (s: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state: s, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
 let hub: LiveHub;
 let clock = bkk('2026-12-21T07:00:10');
+let failSend = false;
 const dry = [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 0, precipitation_probability: 5 }];
 let wx: WeatherNow = { available: true, current: { condition: 'sunny', temperature: 30, humidity: 70, windSpeed: 5, unit: '°C', windUnit: 'km/h' }, hourly: dry, daily: [] };
 const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clock).toISOString() }); // always fresh
@@ -50,7 +60,7 @@ const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clo
 beforeAll(async () => {
   process.env.NODE_ENV = 'production'; process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
   hub = new LiveHub({ states: async () => [valve(dp.switch_1 ? 'open' : 'closed')], callService: async () => undefined } as never, {
-    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
+    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { if (failSend) throw new Error('tuya down'); sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
   });
   hub.setEntities([valve('closed')]);
   ctx = await buildApp({ relaxLimits: true, hub });
@@ -123,3 +133,44 @@ it('scheduler: a rule whose owner lost the right is skipped; a restart keeps the
   expect(await results()).toEqual(['stopped_rain']);
   expect(dp.switch_1).toBe(false);
 }, 30000);
+
+it('scheduler: rain now blocks the start; stale weather and manual cycles are never stopped; a failed stop is reported and retried', async () => {
+  await reset(); await addSchedule('H');
+  wx = { ...wx, hourly: dry, current: { ...wx.current!, condition: 'cloudy', precipitation: 0.4 } };
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['skipped_rain_now']);
+  expect(sent).toEqual([]);
+
+  // a cycle started by hand (no schedule): rain never stops it, even with the stop option on
+  await reset();
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2 } };
+  dp.switch_1 = true; hub.setEntities([valve('open')]);
+  await ctx.db.query('update irrigation_automation_settings set rain_stop_enabled = true');
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(dp.switch_1).toBe(true);
+  expect(sent).toEqual([]);
+
+  // scheduled cycle, rain reported by OLD data: not stopped
+  await reset(); await addSchedule('I');
+  wx = { ...wx, current: { ...wx.current!, condition: 'sunny', precipitation: 0 } };
+  const old = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clock - 5 * 3_600_000).toISOString() });
+  let s = new Scheduler(ctx.db, hub, feed, () => clock);
+  await s.tick(); expect(await results()).toEqual(['done']);
+  s = new Scheduler(ctx.db, hub, old, () => clock + 60_000);
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  await s.tick();
+  expect(dp.switch_1).toBe(true); expect(await results()).toEqual(['done']);
+
+  // fresh rain but the valve command fails: status 'error', cycle still watched, next tick closes it
+  failSend = true;
+  s = new Scheduler(ctx.db, hub, feed, () => clock + 60_000);
+  await s.tick();
+  expect(await results()).toEqual(['error']);
+  expect(dp.switch_1).toBe(true);
+  failSend = false;
+  await s.tick();
+  expect(await results()).toEqual(['stopped_rain']);
+  expect(dp.switch_1).toBe(false);
+  // never resumed: another tick does nothing
+  sent.length = 0; await s.tick(); expect(sent).toEqual([]);
+}, 40000);
