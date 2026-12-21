@@ -400,3 +400,8 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
   .g-control { grid-column: 1; grid-row: 2; } .g-water { grid-column: 1; grid-row: 3; } .g-weather { grid-column: 2; grid-row: 2; } .g-next { grid-column: 2; grid-row: 3; }
   .g-next .g-more { display: flex; }
 }
+.btn-stop { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); color: var(--warn); border: 1.5px solid var(--warn); }
+.g-battery { margin-left: auto; flex: none; white-space: nowrap; padding-right: 2px; }
+.g-top { gap: 12px; } .g-state { overflow-wrap: anywhere; }
+.g-next .section-head { margin: 0; }
+.garden .section-head h2 { margin: 0; }

@@ -7,7 +7,7 @@ import { type IrrigationState, ofType, stateOf } from '../entities/device/model'
 import { api, ApiError } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
-import { fmtDay } from '../shared/lib/format';
+import { clockTime, dayLabel, ruleLink, upcoming } from '../shared/lib/when';
 import { IrrigationSchedule } from '../widgets/IrrigationSchedule';
 import { WaterSheet } from '../widgets/WaterSheet';
 import { BottomSheet, Card, PageHeader, Segmented, ToggleRow } from '../shared/ui';
@@ -41,6 +41,7 @@ function WeatherCard() {
           {w.daily.length > 0 && <ul className="list">{w.daily.map((d) => (
             <li key={d.datetime} className="list-row"><strong>{day(d.datetime)}</strong><span>{cond(d.condition)} · {d.templow != null ? `${Math.round(d.templow)}–` : ''}{d.temperature != null ? `${Math.round(d.temperature)}°` : '—'}{d.precipitation_probability != null ? ` · ${d.precipitation_probability}%` : ''}</span></li>))}</ul>}
           <p className="muted">{t('live.updated')}: {w.forecastAt ? hm(w.forecastAt) : '—'} · {t('garden.weatherModel')}</p>
+          <p className="field-hint">{t('garden.sourceLong')}</p>
         </>
       )}
     </Card>
@@ -172,7 +173,7 @@ export function Garden() {
   const canStop = perms.includes('irrigation.stop');
   const canWeather = perms.includes('irrigation.weather') && (snapshot.liveCommands ?? []).includes('irrigation.weather');
   const canSmart = perms.includes('irrigation.schedule') && (snapshot.liveCommands ?? []).includes('irrigation.smart');
-  const hm = (ms: number) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }).format(ms);
+  const hm = (ms: number) => clockTime(ms, lang);
   const conn = dead ? t('garden.ctlOffline') : stale ? t('garden.ctlStale') : open == null ? t('garden.ctlUnknown') : t('garden.ctlOnline');
   const connTone = dead || stale || open == null ? 'warn' : 'good';
   const stateText = dead || stale || open == null ? t('st.unknown') : open ? t('garden.runningNow') : t('garden.offState');
@@ -183,11 +184,12 @@ export function Garden() {
   };
   const send = (cmd: object) => void api.liveCommand(device.id, cmd).catch(() => setNote(t('live.failed')));
 
-  const autoList = (autos.data?.automations ?? []).filter((a) => a.enabled && a.next && a.action.type === 'irrigation_start').sort((a, b) => a.next!.localeCompare(b.next!)).slice(0, 3);
+  const autoList = upcoming((autos.data?.automations ?? []).filter((a) => a.enabled && a.action.type === 'irrigation_start')).slice(0, 3);
   const today = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
   const todayUse = cons.data?.days.find((d) => d.day === today);
   const lastRun = hist.data?.runs[0];
-  const dayOf = (iso: string) => new Date(iso).toDateString() === new Date().toDateString() ? t('home.today') : fmtDay(iso, lang);
+  const dayOf = (iso: string) => dayLabel(iso, lang, t);
+  const lit = (n: number) => `${n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { maximumFractionDigits: 1 })} ${t('unit.l')}`;
 
   return (
     <div className="garden">
@@ -202,7 +204,7 @@ export function Garden() {
           <div className="g-title">
             <span className="muted">{t('garden.irrigation')}</span>
             <strong className="g-state">{stateText}</strong>
-            <span className="muted">{open == null ? t('st.unknown') : open ? t('garden.valveOpen') : t('garden.valveClosed')}</span>
+            <span className="muted">{open == null ? t('st.unknown') : open ? t('garden.valveIsOpen') : t('garden.valveIsClosed')}</span>
           </div>
           {s.batteryPct != null && <span className="g-battery"><BatteryMedium size={22} aria-hidden />{s.batteryPct}%</span>}
         </div>
@@ -217,7 +219,7 @@ export function Garden() {
         )}
         {s.conflict && <p className="note">{t('garden.conflict')}</p>}
         {open === true && canStop
-          ? <button type="button" className="btn btn-lg" disabled={dead} onClick={() => void stop()}><Square size={16} />{t('garden.stop')}</button>
+          ? <button type="button" className="btn btn-lg btn-stop" disabled={dead} onClick={() => void stop()}><Square size={16} />{t('garden.stop')}</button>
           : <button type="button" className="btn btn-primary btn-lg g-action" onClick={() => setSheet('water')}>{t('home.water')}<ChevronRight size={20} aria-hidden /></button>}
         {note && <p className="field-hint" role="status">{note}</p>}
       </section>
@@ -226,9 +228,9 @@ export function Garden() {
 
       {perms.includes('automations.view') && live && (
         <section className="g-next" aria-label={t('home.next')}>
-          <div className="section-head"><h2>{t('garden.nextRun')}</h2><Link to="/automations" className="link-btn">{t('garden.allRules')}</Link></div>
+          <div className="section-head"><h2>{t(autoList.length > 1 ? 'garden.nextRuns' : 'garden.nextRun')}</h2><Link to="/automations" className="link-btn">{t('garden.allRules')}</Link></div>
           {autoList.length === 0 ? <p className="muted">{autos.data ? t('garden.noRules') : '…'}</p> : autoList.map((a, i) => (
-            <Link key={a.id} to="/automations" className={`card next ${i > 0 ? 'g-more' : ''}`}>
+            <Link key={a.id} to={ruleLink(a.id)} className={`card next ${i > 0 ? 'g-more' : ''}`}>
               <Clock size={22} aria-hidden />
               <span className="next-when"><strong>{hm(Date.parse(a.next!))}</strong><span className="muted">{dayOf(a.next!)}</span></span>
               <span className="next-what"><strong>{t(a.name)}</strong><span className="muted">{[a.conditions.length ? t('home.byWeather') : null, `${a.action.minutes} ${t('unit.min')}`].filter(Boolean).join(' · ')}</span></span>
@@ -242,7 +244,7 @@ export function Garden() {
         <button type="button" className="card row-link g-water" onClick={() => setSheet('use')}>
           <Droplet size={22} aria-hidden />
           <span className="device-main"><strong>{t('garden.waterUse')}</strong>
-            <span className="muted">{!cons.data ? '…' : todayUse ? `${todayUse.liters.toFixed(1)} ${t('unit.l')}${todayUse.complete ? '' : ` · ${t('garden.partialDay')}`}` : t('garden.noToday')}</span></span>
+            <span className="muted">{!cons.data ? '…' : todayUse ? `${t('garden.today')}: ${lit(todayUse.liters)}${todayUse.complete ? '' : ` · ${t('garden.partialDay')}`}` : t('garden.noToday')}</span></span>
           <ChevronRight size={18} aria-hidden />
         </button>
         <button type="button" className="card row-link g-hist" onClick={() => setSheet('hist')}>

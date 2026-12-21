@@ -1,3 +1,4 @@
+import { clockTime, dayLabel, ruleLink, upcoming } from '../shared/lib/when';
 import { WaterSheet } from '../widgets/WaterSheet';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,7 +10,7 @@ import { type AcState, type FridgeState, type IrrigationState, isActive, isConne
 import { api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
-import { fmtDay, hoursMin } from '../shared/lib/format';
+import { hoursMin } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, EmptyState, SectionHeader } from '../shared/ui';
 
@@ -102,7 +103,7 @@ export function Home() {
   const now = devices.filter((d) => isActive(d) && (d.deviceType === 'washer' || d.deviceType === 'irrigation' || d.deviceType === 'ac'));
   const irrigation = devices.find((d) => d.deviceType === 'irrigation');
   const unread = snapshot.notifications.filter((n) => !n.read);
-  const next = (autos.data?.automations ?? []).filter((a) => a.enabled && a.next).sort((a, b) => a.next!.localeCompare(b.next!))[0];
+  const next = upcoming((autos.data?.automations ?? []).filter((a) => a.enabled))[0];
   const autoErrors = (autos.data?.automations ?? []).filter((a) => a.enabled && a.last?.result === 'error').map((a) => a.name);
   const warnings = attention(snapshot, stale, t, autoErrors);
   const nowLine = (d: Device) => {
@@ -111,8 +112,8 @@ export function Home() {
     return t('home.now.ac', { n: stateOf<AcState>(d).target });
   };
   const canWater = !!irrigation && perms.includes('irrigation.start');
-  const nextDay = next ? (new Date(next.next!).toDateString() === new Date().toDateString() ? t('home.today') : fmtDay(next.next!, lang)) : '';
-  const nextTime = next ? new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }).format(new Date(next.next!)) : '';
+  const nextDay = next ? dayLabel(next.next!, lang, t) : '';
+  const nextTime = next ? clockTime(Date.parse(next.next!), lang) : '';
 
   return (
     <>
@@ -167,7 +168,7 @@ export function Home() {
       {perms.includes('automations.view') && autos.data && <>
         <SectionHeader title={t('home.next')} action={<Link to="/automations" className="link-btn">{t('home.all')}</Link>} />
         {next ? (
-          <Link to="/automations" className="card next">
+          <Link to={ruleLink(next.id)} className="card next">
             <CalendarClock size={30} strokeWidth={1.6} />
             <span className="next-when"><strong>{nextTime}</strong><span className="muted">{nextDay}</span></span>
             <span className="next-what"><strong>{t(next.name)}</strong><span className="muted">{[next.conditions.length ? t('home.byWeather') : null, `${next.action.minutes} ${t('unit.min')}`].filter(Boolean).join(' · ')}</span></span>

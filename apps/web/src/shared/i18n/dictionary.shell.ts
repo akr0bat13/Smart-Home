@@ -1,5 +1,8 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['garden.nextRuns', 'Ближайшие запуски', 'Next runs'],
+  ['garden.valveIsOpen', 'Клапан открыт', 'Valve open'],
+  ['garden.valveIsClosed', 'Клапан закрыт', 'Valve closed'],
   ['garden.irrigation', 'Полив', 'Irrigation'],
   ['garden.allRules', 'Все правила', 'All rules'],
   ['garden.runningNow', 'Полив выполняется', 'Watering in progress'],
@@ -16,7 +19,8 @@ export const shellRows: [string, string, string][] = [
   ['garden.noRain', 'Дождь не ожидается', 'No rain expected'],
   ['garden.rainExpected', 'Возможен дождь: до {p}%', 'Rain possible: up to {p}%'],
   ['garden.forecastOld', 'Прогноз устарел', 'Forecast is out of date'],
-  ['garden.source', 'Источник: Open-Meteo, модельный прогноз, не датчик дождя', 'Source: Open-Meteo model forecast, not a rain sensor'],
+  ['garden.source', 'Open-Meteo · Модельный прогноз', 'Open-Meteo · Model forecast'],
+  ['garden.sourceLong', 'Источник: Open-Meteo. Это модельный прогноз, а не показания датчика дождя возле дома.', 'Source: Open-Meteo. This is a model forecast, not a reading from a rain sensor at the house.'],
   ['garden.nextRun', 'Ближайший полив', 'Next watering'],
   ['garden.noRules', 'Нет включённых расписаний', 'No enabled schedules'],
   ['garden.noToday', 'Нет данных за сегодня', 'No data for today'],
