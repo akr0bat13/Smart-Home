@@ -15,6 +15,7 @@ import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
+import { registerLocationRoutes } from './live/location-routes.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
 import { consumption } from './live/consumption.js';
@@ -32,7 +33,7 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: () => Promise<WeatherNow>; scheduler: Scheduler }) {
+export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler }) {
   const { db, sandboxes, auth, members, vault, hub } = deps;
   const DEMO_COOKIE = secure() ? '__Host-sh_demo' : 'sh_demo';
 
@@ -146,15 +147,16 @@ export function registerRoutes(app: FastifyInstance, deps: { hub: LiveHub; vault
     return { variables: have, ok: false, tried };
   });
 
-  // Real weather for the home (Open-Meteo through Home Assistant); nothing is invented when unavailable.
+  // Real weather for the home (Open-Meteo, requested directly for the saved house coordinates); nothing is invented when unavailable.
   app.get('/api/live/weather', async (req) => {
     needUser(req, 'irrigation.view');
     if (realUser(req).mode !== 'live') throw new HttpError(409, 'not_live');
-    const w = await deps.weather();
     const p = realUser(req);
-    if (w.available) void storeHours(db, p.homeId, w.hourly, w.current?.condition).catch(() => undefined);
+    const w = await deps.weather(p.homeId);
+    if (w.available) void storeHours(db, p.homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition).catch(() => undefined);
     return w;
   });
+  registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
   registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
   // Cycle history and consumption (real recorded cycles only).

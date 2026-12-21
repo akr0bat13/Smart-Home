@@ -29,7 +29,7 @@ type Run = { schedule_id: string | null; schedule_name: string; planned_for: str
 const COLS = `id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at`;
 
 export function registerScheduleRoutes(app: FastifyInstance, d: {
-  db: Db; scheduler: Scheduler; weather: () => Promise<WeatherNow>;
+  db: Db; scheduler: Scheduler; weather: (homeId: string) => Promise<WeatherNow>;
   needUser: (req: FastifyRequest, p: Permission) => { homeId: string; mode: string; userId: string };
   realUser: (req: FastifyRequest) => { homeId: string; mode: string; userId: string };
 }) {

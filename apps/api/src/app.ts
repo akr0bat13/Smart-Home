@@ -29,7 +29,7 @@ const status: Record<AdapterError['code'], number> = {
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
-export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean; hub?: LiveHub } = {}) {
+export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean; hub?: LiveHub; fetch?: typeof fetch } = {}) {
   const db = opts.db ?? (await openDb());
   await migrate(db, migrationsDir);
   const auth = new AuthService(db);
@@ -97,12 +97,12 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
   })().catch((e) => app.log.error(e));
   app.addHook('onClose', async () => hub.stop());
-  const weather = weatherSource(hub);
+  const weather = weatherSource(db, { fetch: opts.fetch, haConfig: async () => (await hub.haClient?.config()) ?? null });
   const scheduler = new Scheduler(db, hub, weather);
   if (!opts.hub && hub.haClient) scheduler.start(); // production only; tests drive tick() directly
   app.addHook('onClose', async () => scheduler.stop());
   registerAudit(app, db);
-  registerRoutes(app, { weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
+  registerRoutes(app, { fetch: opts.fetch, weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });

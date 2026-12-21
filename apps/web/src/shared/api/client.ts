@@ -73,13 +73,17 @@ export const api = {
   deleteSchedule: (id: string) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'DELETE'),
   saveAutomationSettings: (b: AutoSettings) => request<AutoSettings>('/live/irrigation/automation-settings', 'PUT', b),
   irrigationHistory: () => request<{ runs: { started_at: string | null; ended_at: string; duration_sec: number | null; liters: number | null; liters_quality?: string; observation?: string; source: string }[]; days: { day: string; runs: number; liters: number; measured: number; seconds: number }[]; since: string | null }>('/live/irrigation/history'),
-  liveWeather: () => request<{ available: boolean; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string };
+  liveWeather: () => request<{ available: boolean; reason?: 'no_location' | 'unavailable'; location?: HomeLocation; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string };
     hourly: { datetime: string; temperature?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[]; daily: { datetime: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[] }>('/live/weather'),
+  homeLocation: () => request<{ location: HomeLocation | null }>('/live/home-location'),
+  checkHomeLocation: (b: Omit<HomeLocation, 'source'>) => request<{ ok: boolean; hours?: number; error?: string }>('/live/home-location/check', 'POST', b),
+  saveHomeLocation: (b: Omit<HomeLocation, 'source'>) => request<{ location: HomeLocation }>('/live/home-location', 'PUT', b),
   capabilities: () => request<{ locked: boolean; all: string[]; enabled: string[] }>('/live/capabilities'),
   setCapability: (cap: string, enabled: boolean) => request<{ locked: boolean; all: string[]; enabled: string[] }>(`/live/capabilities/${cap}`, 'PUT', { enabled }),
   setMode: (mode: 'demo' | 'live') => request<Snapshot>('/mode', 'POST', { mode }),
 };
 
+export interface HomeLocation { name: string; latitude: number; longitude: number; timezone: string; source: string }
 export interface ScheduleBody { name: string; startTime: string; minutes: number; days: number[]; onceDate: string | null; weather: boolean }
 export interface AutoSettings { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number }
 export interface SchedulesData {

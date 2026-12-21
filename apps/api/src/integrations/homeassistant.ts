@@ -47,6 +47,7 @@ export class HaClient {
     return ((await res.json()) as { service_response: T }).service_response;
   }
   states = () => this.get<HaEntity[]>('/api/states');
+  config = () => this.get<{ latitude?: number; longitude?: number; time_zone?: string; location_name?: string }>('/api/config');
   ping = () => this.get<{ message: string }>('/api/');
 }
 

@@ -7,6 +7,7 @@ import { useHome } from '../shared/api/home';
 import { useSession } from '../shared/api/session';
 import { type Lang, useT } from '../shared/i18n';
 import { type Theme, useNotificationsEnabled, useTheme } from '../shared/lib/prefs';
+import { HomeLocation } from '../widgets/HomeLocation';
 import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
 
 export function Settings() {
@@ -57,6 +58,7 @@ export function Settings() {
           <p className="muted">{liveMsg ? t('settings.liveRefused') : snapshot.appMode === 'live' ? t('settings.liveOn') : t('settings.liveHint')}</p>
           {snapshot.appMode === 'demo' && <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>}
         </Card>
+        {snapshot.appMode === 'live' && <HomeLocation />}
         {caps.data && (
           <Card title={t('cap.title')}>
             {caps.data.locked && <p className="muted">{t('cap.locked')}</p>}

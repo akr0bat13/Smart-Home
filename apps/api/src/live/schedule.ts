@@ -71,7 +71,7 @@ export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
   /** Cycle started by a schedule: only such a cycle may be stopped automatically because of rain. */
   active: { runId: string; homeId: string; until: number; name: string } | null = null;
-  constructor(private db: Db, private hub: LiveHub, private weather: () => Promise<WeatherNow>, private now = () => Date.now()) {}
+  constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string) => Promise<WeatherNow>, private now = () => Date.now()) {}
 
   start(everyMs = 30_000) { this.timer = setInterval(() => void this.tick().catch(() => undefined), everyMs); this.timer.unref(); }
   stop() { if (this.timer) clearInterval(this.timer); }
@@ -108,9 +108,9 @@ export class Scheduler {
       const now = this.now();
       if (!this.restored) await this.restore(home.id, now);
       let wx: WeatherNow | null = null;
-      const getWx = async () => (wx ??= await this.weather().catch(() => ({ available: false, hourly: [], daily: [] }) as WeatherNow));
+      const getWx = async () => (wx ??= await this.weather(home.id).catch(() => ({ available: false, hourly: [], daily: [] }) as WeatherNow));
       await this.rainWatch(home.id, now, getWx);
-      if (now - this.sampledAt > 600_000) { this.sampledAt = now; const w = await getWx(); if (w.available) await storeHours(this.db, home.id, w.hourly, w.current?.condition); } // keeps hourly history for "rain in the last X hours"
+      if (now - this.sampledAt > 600_000) { this.sampledAt = now; const w = await getWx(); if (w.available) await storeHours(this.db, home.id, [...(w.past ?? []), ...w.hourly], w.current?.condition); } // keeps hourly history for "rain in the last X hours"
       const list = await this.db.query<Schedule>(`select id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at, created_by from irrigation_schedules where home_id = $1 and enabled`, [home.id]);
       for (const s of list) {
         const planned = plannedOn(s, bkkDate(now));
@@ -147,7 +147,7 @@ export class Scheduler {
       const w = await getWx();
       const age = w.forecastAt ? (now - Date.parse(w.forecastAt)) / 60_000 : Infinity;
       weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly } : null;
-      if (weather) { await storeHours(this.db, homeId, w.hourly, w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
+      if (weather) { await storeHours(this.db, homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
     }
     const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), creatorMayStart: await this.creatorMayStart(homeId, s.created_by), device, weather, past });
     if (verdict.result !== 'start') return { result: verdict.result, detail: verdict.detail };

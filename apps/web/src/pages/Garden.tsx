@@ -27,7 +27,7 @@ function WeatherCard() {
   const day = (iso: string) => new Date(iso).toLocaleDateString(lang, { weekday: 'short', day: 'numeric', timeZone: 'Asia/Bangkok' });
   return (
     <Card title={t('garden.weatherBlock')}>
-      {!w?.available || !w.current ? <p className="muted">{q.isLoading ? '…' : t('garden.weatherNone')}</p> : (
+      {!w?.available || !w.current ? <p className="muted">{q.isLoading ? '…' : w?.reason === 'no_location' ? t('garden.weatherNoLocation') : t('garden.weatherNone')}</p> : (
         <>
           <p><strong style={{ fontSize: '1.6rem' }}>{w.current.temperature != null ? `${Math.round(w.current.temperature)}${w.current.unit}` : '—'}</strong> {cond(w.current.condition)}</p>
           <dl className="kv">
@@ -41,7 +41,7 @@ function WeatherCard() {
               <div key={h.datetime} style={{ textAlign: 'center', minWidth: 48 }}><div className="muted">{hm(h.datetime)}</div><div>{h.temperature != null ? `${Math.round(h.temperature)}°` : '—'}</div><div className="muted">{h.precipitation_probability != null ? `${h.precipitation_probability}%` : ''}</div></div>))}</div></>}
           {w.daily.length > 0 && <ul className="list">{w.daily.map((d) => (
             <li key={d.datetime} className="list-row"><strong>{day(d.datetime)}</strong><span>{cond(d.condition)} · {d.templow != null ? `${Math.round(d.templow)}–` : ''}{d.temperature != null ? `${Math.round(d.temperature)}°` : '—'}{d.precipitation_probability != null ? ` · ${d.precipitation_probability}%` : ''}</span></li>))}</ul>}
-          <p className="muted">{t('live.updated')}: {w.forecastAt ? hm(w.forecastAt) : '—'}</p>
+          <p className="muted">{t('live.updated')}: {w.forecastAt ? hm(w.forecastAt) : '—'} · {t('garden.weatherModel')}</p>
         </>
       )}
     </Card>

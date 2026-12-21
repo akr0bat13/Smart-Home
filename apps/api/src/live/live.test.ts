@@ -7,13 +7,15 @@ const H = { origin: 'https://app.test', host: 'app.test' };
 const e = (entity_id: string, state: string) => ({ entity_id, state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
 const ents = [e('sensor.x_rd01j2_temperature_p_3_1', '5'), e('sensor.x_f35th_status_p_2_2', 'Off')];
 const hub = new LiveHub({ states: async () => ents } as never);
+let omOk = true;
+const omFetch = (async () => (omOk ? new Response(JSON.stringify({ hourly_units: { precipitation: 'mm', temperature_2m: '°C' }, current: { temperature_2m: 28 }, hourly: { time: [Date.parse('2026-12-21T01:00:00Z') / 1000], precipitation: [0], precipitation_probability: [0], temperature_2m: [28], weather_code: [0], is_day: [1] } })) : new Response('x', { status: 500 }))) as unknown as typeof fetch;
 let ctx: Awaited<ReturnType<typeof buildApp>>;
 let cookie = '';
 const call = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => ctx.app.inject({ method, url, payload, headers: { ...H, cookie } });
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'production'; process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
-  ctx = await buildApp({ relaxLimits: true, hub });
+  ctx = await buildApp({ relaxLimits: true, hub, fetch: omFetch });
   await ctx.app.inject({ method: 'POST', url: '/api/auth/setup', payload: { setupToken: 'bootstrap-token-for-tests', email: 'o@example.com', name: 'O', password: PW }, headers: H });
   const r = await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'o@example.com', password: PW }, headers: H });
   const c = r.cookies.find((x) => x.name === '__Host-sh_session')!;
@@ -41,4 +43,19 @@ it('demo shows demo devices, live shows only real ones and never writes the sand
 
   await call('POST', '/api/mode', { mode: 'demo' });
   expect((await call('GET', '/api/snapshot')).json().devices.some((d: { isDemo: boolean }) => !d.isDemo)).toBe(false);
+});
+
+it('house location: saved only when the weather provider answers for it; invalid values are refused', async () => {
+  const loc = { name: 'House', latitude: 8.0, longitude: 98.4, timezone: 'Asia/Bangkok' };
+  await call('POST', '/api/mode', { mode: 'live' });
+  expect((await call('GET', '/api/live/home-location')).json().location).toBeNull();
+  expect((await call('PUT', '/api/live/home-location', { ...loc, latitude: 95 })).statusCode).toBe(400);
+  expect((await call('PUT', '/api/live/home-location', { ...loc, timezone: 'Mars/Base' })).statusCode).toBe(400);
+  omOk = false;
+  expect((await call('PUT', '/api/live/home-location', loc)).statusCode).toBe(422);
+  expect((await call('GET', '/api/live/home-location')).json().location).toBeNull();
+  omOk = true;
+  expect((await call('POST', '/api/live/home-location/check', loc)).json().ok).toBe(true);
+  expect((await call('PUT', '/api/live/home-location', loc)).statusCode).toBe(200);
+  expect((await call('GET', '/api/live/home-location')).json().location).toMatchObject({ name: 'House', latitude: 8, source: 'manual' });
 });
