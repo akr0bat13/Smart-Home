@@ -60,3 +60,10 @@ Read: `manifest.json`, open issues list, latest commits (GitHub API through a ca
 5. Report to the owner; only then design commands through `HomeAssistantAdapter` with RBAC, Activity Log and device-confirmed state, and a supervised first command chosen by the owner.
 
 **Rollback.** In HA: remove the TCL integration entry; in the repo revert the Dockerfile commit and redeploy; delete the second TCL account's session/devices in TCL Home if desired. The owner's main TCL Home account is never touched. Stop immediately if login loops (#96-style) to avoid repeated failed logins.
+
+---
+## Update 21.12.2026 (evening): installation approved (read-only, service account)
+- Owner approved the install and a **separate TCL Home service account**, read-only phase (no commands).
+- Upstream has **no release tags**; the image pins commit `fdba4d7` = manifest 3.16.0 (2026-05-22). Network hosts seen in the code: TCL account/cloud endpoints and AWS Cognito/IoT only (cursory read, not a full audit).
+- HA image pinned from `:stable` to `2026.12.3` (the digest `stable` had on 2026-12-21) so the rebuild does not upgrade HA unexpectedly. The running container's exact version was not readable without the HA token; a patch-level difference is possible.
+- Rollback: revert this commit, redeploy HA (volume kept), remove the TCL entry in HA, delete the service account's session.
