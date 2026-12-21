@@ -17,8 +17,8 @@ import { BottomSheet, EmptyState, SectionHeader } from '../shared/ui';
 type Tr = (k: string, p?: Record<string, string | number>) => string;
 type Snap = NonNullable<ReturnType<typeof useHome>['snapshot']>;
 
-const linkOf = (d: Device) => ({ ac: '/climate', camera: '/security', door_sensor: '/security', irrigation: '/garden', fridge: '/appliances', washer: '/appliances' } as Record<string, string>)[d.deviceType] ?? '/rooms';
-const battery = (d: Device) => (d.deviceType === 'irrigation' ? ((d.state as { batteryPct?: number | null }).batteryPct ?? null) : null);
+const linkOf = (d: Device) => d.deviceType === 'door_sensor' ? `/security?device=${d.id}` : ({ ac: '/climate', camera: '/security', irrigation: '/garden', fridge: '/appliances', washer: '/appliances' } as Record<string, string>)[d.deviceType] ?? '/rooms';
+const battery = (d: Device) => (d.deviceType === 'irrigation' || d.deviceType === 'door_sensor' ? ((d.state as { batteryPct?: number | null }).batteryPct ?? null) : null);
 
 /** The one-line value shown on a tile and on a "now" row, from real state only. */
 function lineOf(d: Device, t: Tr, lang: 'ru' | 'en'): string {

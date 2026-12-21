@@ -31,8 +31,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
       break;
     }
     case 'camera':
-      line = s.privacy ? t('security.privacyOn') : t('state.online');
-      control = <Toggle label={t('security.privacy')} checked={Boolean(s.privacy)} onChange={(on) => send({ type: 'privacy', on })} />;
+      line = connected ? t('state.online') : t('state.notConnected'); // status only: no privacy switch until cameras are approved
       link = '/security';
       break;
     case 'door_sensor':
@@ -67,7 +66,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
       onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) onOpen(); } : undefined}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
-        {!hideTitle && (link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
+        {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>
         {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
         {device.deviceType === 'light' && Boolean(s.on) && (

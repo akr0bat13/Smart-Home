@@ -1,5 +1,15 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['sec.state.open', 'Открыта', 'Open'], ['sec.state.closed', 'Закрыта', 'Closed'], ['sec.unknown', 'Состояние неизвестно', 'State unknown'], ['sec.error', 'Ошибка', 'Error'],
+  ['sec.lastState', 'последнее состояние: {s}', 'last state: {s}'], ['sec.lowBattery', 'Низкий заряд', 'Low battery'],
+  ['sec.connection', 'Связь', 'Connection'], ['sec.battery', 'Заряд батареи', 'Battery'], ['sec.synced', 'Последнее обновление', 'Last update'],
+  ['sec.noVideo', 'Видеопросмотр недоступен', 'Video is unavailable'], ['sec.camsNotConnected', 'Камеры пока не подключены.', 'Cameras are not connected yet.'], ['sec.cameras', 'Камеры', 'Cameras'],
+  ['sec.none', 'Нет подключения', 'Not connected'], ['sec.noDevices', 'Устройства не подключены', 'No devices connected'], ['sec.noDevicesHint', 'Здесь будут отображаться состояния подключённых датчиков.', 'The states of connected sensors will appear here.'],
+  ['sec.sensorsUp.one', '{n} датчик на связи', '{n} sensor online'], ['sec.sensorsUp.few', '{n} датчика на связи', '{n} sensors online'], ['sec.sensorsUp.many', '{n} датчиков на связи', '{n} sensors online'],
+  ['sec.open.one', '{n} дверь открыта', '{n} door open'], ['sec.open.few', '{n} двери открыты', '{n} doors open'], ['sec.open.many', '{n} дверей открыто', '{n} doors open'],
+  ['sec.allClosed', 'Все двери закрыты', 'All doors are closed'], ['sec.availableClosed', 'Все доступные датчики: закрыто', 'All available sensors: closed'], ['sec.statesUnknown', 'Состояние дверей неизвестно', 'Door states unknown'],
+  ['sec.badSensors.one', '{n} датчик не на связи или без актуальных данных', '{n} sensor offline or without fresh data'], ['sec.badSensors.few', '{n} датчика не на связи или без актуальных данных', '{n} sensors offline or without fresh data'], ['sec.badSensors.many', '{n} датчиков не на связи или без актуальных данных', '{n} sensors offline or without fresh data'],
+  ['sec.doorSensors.one', '{n} датчик двери', '{n} door sensor'], ['sec.doorSensors.few', '{n} датчика дверей', '{n} door sensors'], ['sec.doorSensors.many', '{n} датчиков дверей', '{n} door sensors'],
   ['garden.flowNow', 'Текущий расход', 'Current flow'], ['garden.cycleUsed', 'Израсходовано за полив', 'Used this run'],
   ['energy.solarGen', 'Солнечная генерация', 'Solar generation'], ['energy.power', 'Текущая мощность', 'Current power'],
   ['energy.produced', 'Выработано сегодня', 'Produced today'], ['energy.chartTitle', 'Генерация сегодня', 'Generation today'],
