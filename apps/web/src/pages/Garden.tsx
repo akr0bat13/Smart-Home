@@ -8,7 +8,7 @@ import { useDeviceCommand, useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp, fmtWeekday, mmss } from '../shared/lib/format';
 import { IrrigationSchedule } from '../widgets/IrrigationSchedule';
-import { Card, NumberField, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
+import { Card, NumberField, PageHeader, Pill, Segmented, Toggle, ToggleRow } from '../shared/ui';
 
 const wx = { sunny: Sun, partly: CloudSun, cloudy: Cloud, rain: CloudRain, storm: CloudLightning } as const;
 const DURATIONS = ['5', '10', '15', '20'] as const;
@@ -191,25 +191,24 @@ function LiveGarden({ device }: { device: Device }) {
             </dl>
           </Card>
         )}
-        {s.weatherSwitch != null && (
-          <Card title={t('garden.weatherCtl')}>
-            <div className="ctl-row"><span className="ctl-label">{t('garden.tuyaWeather')}</span>
-              {canWeather ? <Toggle label={t('garden.tuyaWeather')} checked={!!s.weatherSwitch} disabled={dead} onChange={(enabled) => void send({ type: 'irrigation_weather_mode', enabled })} />
-                : <span>{s.weatherSwitch ? t('garden.on') : t('garden.off')}</span>}</div>
-            <p className="muted">{t('garden.tuyaWeatherHelp')}</p>
-            <div className="ctl-row"><span className="ctl-label">{t('garden.smartIrrigation')}</span>
-              {canSmart ? <Toggle label={t('garden.smartIrrigation')} checked={!!s.scheduleEnabled} disabled={dead} onChange={(enabled) => void send({ type: 'irrigation_smart', enabled })} />
-                : <span>{s.scheduleEnabled ? t('garden.on') : t('garden.off')}</span>}</div>
-            <p className="muted">{t('garden.smartHelp')}</p>
-            <p className="ctl-label">{t('garden.delay')}: {s.weatherDelay ?? '—'}</p>
-            {canWeather && <div className="chips">{['24h', '48h', '72h', 'cancel'].map((v) => <button key={v} type="button" className="chip" disabled={dead} onClick={() => void send({ type: 'irrigation_weather_delay', value: v })}>{v === 'cancel' ? t('garden.delayCancel') : `${v.replace('h', '')} ${t('unit.h')}`}</button>)}</div>}
-            <p className="muted">{t('garden.delayHelp')}</p>
-          </Card>
-        )}
         <WeatherCard />
         <IrrigationSchedule />
         {cons.data && <WaterUseCard data={cons.data} />}
         {hist.data && <HistoryCard data={hist.data} />}
+        {s.weatherSwitch != null && (
+          <Card title={t('garden.nativeTitle')} className="span-all">
+            <details>
+              <summary className="sched-sum">{t('garden.nativeSummary')}</summary>
+              <p className="note">{t('garden.nativeIntro')}</p>
+              <ToggleRow label={t('garden.tuyaWeather')} hint={t('garden.tuyaWeatherHelp')} checked={!!s.weatherSwitch} disabled={dead || !canWeather} onChange={(enabled) => void send({ type: 'irrigation_weather_mode', enabled })} />
+              <ToggleRow label={t('garden.smartIrrigation')} hint={t('garden.smartHelp')} checked={!!s.scheduleEnabled} disabled={dead || !canSmart} onChange={(enabled) => void send({ type: 'irrigation_smart', enabled })} />
+              <p><strong>{t('garden.delay')}</strong>: {s.weatherDelay ?? '—'}</p>
+              {canWeather && <div className="chips">{['24h', '48h', '72h', 'cancel'].map((v) => <button key={v} type="button" className="chip" disabled={dead} onClick={() => void send({ type: 'irrigation_weather_delay', value: v })}>{v === 'cancel' ? t('garden.delayCancel') : `${v.replace('h', '')} ${t('unit.h')}`}</button>)}</div>}
+              <p className="field-hint">{t('garden.delayHelp')}</p>
+              <p className="field-hint">{t('garden.nativeNoTimer')}</p>
+            </details>
+          </Card>
+        )}
       </div>
     </>
   );

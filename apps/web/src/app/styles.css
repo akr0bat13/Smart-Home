@@ -274,3 +274,4 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .auto-stat strong { font-size: 1.4rem; }
 .auto-card .kv { margin: 8px 0; }
 .auto-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sched-sum { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
