@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { UnsavedGuard } from '../shared/ui/UnsavedGuard';
 import { ChevronRight, Cloud, Clock, Droplets, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, type AutoSettings, type ScheduleBody, type SchedulesData } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { useSession } from '../shared/api/session';
-import { BottomSheet, Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
+import { Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const bangkokDate = (offset: number) => new Date(Date.now() + 7 * 36e5 + offset * 864e5).toISOString().slice(0, 10);
@@ -34,13 +34,6 @@ export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; m
   const first = useRef(snap);
   const saved = useRef(false);
   const dirty = snap !== first.current && !saved.current;
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    addEventListener('beforeunload', warn);
-    return () => removeEventListener('beforeunload', warn);
-  }, [dirty]);
   const valid = name.trim() !== '' && Number(hh) <= 23 && Number(mm) <= 59 && hh !== '' && mm !== '' && Number(minutes) >= 1 && Number(minutes) <= max && minutes !== '' && (mode === 'once' || (mode === 'custom' ? days.length > 0 : true));
   const save = useMutation({
     mutationFn: (enable: boolean) => {
@@ -77,14 +70,7 @@ export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; m
             <button type="button" className="btn btn-quiet btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
         <button type="button" className="btn btn-ghost btn-lg" onClick={() => onDone()}>{t('sched.cancel')}</button>
       </div>
-      {blocker.state === 'blocked' && (
-        <BottomSheet title={t('rf.unsaved')} onClose={() => blocker.reset()}>
-          <div className="sheet-actions">
-            <button type="button" className="btn btn-primary btn-lg" onClick={() => blocker.reset()}>{t('rf.keep')}</button>
-            <button type="button" className="btn btn-stop btn-lg" onClick={() => blocker.proceed()}>{t('rf.leave')}</button>
-          </div>
-        </BottomSheet>
-      )}
+      <UnsavedGuard dirty={dirty} />
     </div>
   );
 }

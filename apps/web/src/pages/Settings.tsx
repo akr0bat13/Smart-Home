@@ -1,77 +1,63 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { KeyRound, Database, History, Languages, LogIn, MapPin, Monitor, Moon, Plug, SlidersHorizontal, Sun, SunMoon, Users } from 'lucide-react';
 import { api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useSession } from '../shared/api/session';
 import { type Lang, useT } from '../shared/i18n';
-import { type Theme, useNotificationsEnabled, useTheme } from '../shared/lib/prefs';
-import { BackupCard } from '../widgets/BackupCard';
-import { HomeLocation } from '../widgets/HomeLocation';
-import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
+import { type Theme, useTheme } from '../shared/lib/prefs';
+import { BottomSheet, PageHeader } from '../shared/ui';
+import { SettingsGroup, SettingsRow } from '../shared/ui/settings';
 
+/** Settings is a menu: every row opens its own screen or a short choice sheet. Rows the server did not allow are not rendered. */
 export function Settings() {
   const { snapshot } = useHome();
   const { t, lang, setLang } = useT();
   const [theme, setTheme] = useTheme();
-  const [notify, setNotify] = useNotificationsEnabled();
   const { user } = useSession();
-  const qc = useQueryClient();
-  const caps = useQuery({ queryKey: ['caps'], queryFn: api.capabilities, enabled: user?.role === 'owner' && snapshot?.appMode === 'live' });
+  const [sheet, setSheet] = useState<'theme' | 'lang' | null>(null);
+  const perms = new Set(snapshot?.access.permissions ?? []);
+  const live = snapshot?.appMode === 'live';
+  const owner = user?.role === 'owner';
+  const loc = useQuery({ queryKey: ['home-location'], queryFn: api.homeLocation, enabled: live && perms.has('irrigation.weather.view'), retry: false });
   if (!snapshot) return null;
 
+  const themes: [Theme, string, typeof Sun][] = [['system', 'theme.system', Monitor], ['light', 'theme.light', Sun], ['dark', 'theme.dark', Moon]];
+  const langs: [Lang, string][] = [['ru', 'Русский'], ['en', 'English']];
   return (
-    <>
+    <div className="settings-wrap">
       <PageHeader title={t('nav.settings')} />
-      <div className="grid grid-2">
-        <Card title={t('settings.profile')}>
-          <dl className="kv"><dt>{t('settings.user')}</dt><dd>{user ? `${user.name} · ${t(`role.${user.role}`)}` : t('settings.demoUser')}</dd><dt>{t('settings.home')}</dt><dd>{t('settings.homeName')}</dd></dl>
-          {!user && <Link to="/login" className="btn">{t('auth.signIn')}</Link>}
-        </Card>
-        {user && (
-          <Card title={t('settings.access')}>
-            <nav className="menu-inline">
-              {[['profile', 'profile.title'], ['members', 'members.title'], ['roles', 'roles.title'], ['sessions', 'sessions.title'], ['invitations', 'invitations.title'], ['integrations', 'integrations.title'], ['activity', 'activity.title']].map(([to, k]) => (
-                <Link key={to} to={`/settings/${to}`} className="menu-row"><span>{t(k as string)}</span><ChevronRight size={18} /></Link>
-              ))}
-            </nav>
-          </Card>
-        )}
-        <Card title={t('settings.region')}>
-          <dl className="kv"><dt>{t('settings.timezone')}</dt><dd>Asia/Bangkok (UTC+7)</dd><dt>{t('settings.currency')}</dt><dd>THB ฿</dd><dt>{t('settings.units')}</dt><dd>°C, kW, kWh</dd></dl>
-        </Card>
-        <Card title={t('settings.appearance')}>
-          <div className="ctl-row"><span className="ctl-label">{t('settings.language')}</span>
-            <Segmented<Lang> label={t('settings.language')} value={lang} onChange={setLang} options={[{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }]} /></div>
-          <div className="ctl-row"><span className="ctl-label">{t('settings.theme')}</span>
-            <Segmented<Theme> label={t('settings.theme')} value={theme} onChange={setTheme}
-              options={[{ value: 'system', label: t('theme.system') }, { value: 'light', label: t('theme.light') }, { value: 'dark', label: t('theme.dark') }]} /></div>
-          <div className="ctl-row"><span className="ctl-label">{t('settings.notifications')}</span>
-            <Toggle label={t('settings.notifications')} checked={notify} onChange={setNotify} /></div>
-        </Card>
-        {snapshot.appMode === 'live' && <HomeLocation />}
-        {user?.role === 'owner' && <BackupCard />}
-        {caps.data && (
-          <Card title={t('cap.title')}>
-            {caps.data.locked && <p className="muted">{t('cap.locked')}</p>}
-            {caps.data.all.map((c) => (
-              <div className="ctl-row" key={c}><span className="ctl-label">{t(`cap.${c}`)}</span>
-                <Toggle label={t(`cap.${c}`)} checked={caps.data.enabled.includes(c)} disabled={caps.data.locked}
-                  onChange={(on) => void api.setCapability(c, on).then((d) => qc.setQueryData(['caps'], d)).then(() => qc.invalidateQueries({ queryKey: ['snapshot'] }))} /></div>
-            ))}
-            <p className="muted">{t('cap.hint')}</p>
-          </Card>
-        )}
-        <Card title={t('settings.ecosystems')} className="span-all">
-          <ul className="list">
-            {snapshot.integrations.map((i) => (
-              <li key={i.id} className="list-row"><strong>{i.name}</strong>
-                {i.status === 'demo' || i.status === 'connected' ? <Pill tone="good">{i.status === 'demo' ? t('settings.demoActive') : t('st.online')}</Pill> : <Pill tone="off">{i.status === 'error' ? t('st.offline') : t('state.notConnected')}</Pill>}</li>
-            ))}
-          </ul>
-        </Card>
-      </div>
-      <p className="muted mt">Smart Home v0.1.0 · {t('settings.demoBuild')}</p>
-    </>
+      <SettingsGroup title={t('set.app')}>
+        <SettingsRow key="theme" icon={SunMoon} title={t('settings.theme')} value={t(`theme.${theme}`)} onClick={() => setSheet('theme')} testId="row-theme" />
+        <SettingsRow key="lang" icon={Languages} title={t('settings.language')} value={lang === 'ru' ? 'Русский' : 'English'} onClick={() => setSheet('lang')} testId="row-lang" />
+        {user && <SettingsRow key="sess" icon={KeyRound} title={t('sessions.title')} to="/settings/sessions" />}
+        {!user && <SettingsRow key="in" icon={LogIn} title={t('auth.signIn')} to="/login" />}
+      </SettingsGroup>
+      <SettingsGroup title={t('set.home')}>
+        {perms.has('integrations.view') && <SettingsRow key="int" icon={Plug} title={t('integrations.title')} to="/settings/integrations" testId="row-integrations" />}
+        {live && perms.has('irrigation.weather.view') && <SettingsRow key="loc" icon={MapPin} title={t('loc.title')} sub={loc.data?.location?.timezone} to="/settings/home" testId="row-home" />}
+        {(perms.has('users.view') || perms.has('users.manage')) && <SettingsRow key="acc" icon={Users} title={t('set.access')} to="/settings/access" testId="row-access" />}
+      </SettingsGroup>
+      <SettingsGroup title={t('set.admin')}>
+        {owner && <SettingsRow key="bak" icon={Database} title={t('backup.title')} to="/settings/backup" testId="row-backup" />}
+        {perms.has('audit.view') && <SettingsRow key="log" icon={History} title={t('activity.title')} to="/settings/activity" testId="row-activity" />}
+        {owner && live && <SettingsRow key="cmd" icon={SlidersHorizontal} title={t('set.commands')} to="/settings/commands" testId="row-commands" />}
+      </SettingsGroup>
+      <p className="muted mt">Smart Home v0.1.0</p>
+      {sheet === 'theme' && (
+        <BottomSheet title={t('settings.theme')} onClose={() => setSheet(null)}>
+          <div className="choice-list" role="radiogroup" aria-label={t('settings.theme')}>
+            {themes.map(([v, k, Icon]) => <button key={v} type="button" role="radio" aria-checked={theme === v} className="choice" onClick={() => setTheme(v)}><Icon size={22} aria-hidden /><span>{t(k)}</span></button>)}
+          </div>
+        </BottomSheet>
+      )}
+      {sheet === 'lang' && (
+        <BottomSheet title={t('settings.language')} onClose={() => setSheet(null)}>
+          <div className="choice-list" role="radiogroup" aria-label={t('settings.language')}>
+            {langs.map(([v, label]) => <button key={v} type="button" role="radio" aria-checked={lang === v} className="choice" onClick={() => setLang(v)}><Languages size={22} aria-hidden /><span>{label}</span></button>)}
+          </div>
+        </BottomSheet>
+      )}
+    </div>
   );
 }

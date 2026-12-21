@@ -9,9 +9,9 @@ import { useT } from '../../shared/i18n';
 import { fmtStamp } from '../../shared/lib/format';
 import { Card, NoAccess, PageHeader, Pill } from '../../shared/ui';
 
-const Back = () => {
+const Back = ({ to = '/settings/access' }: { to?: string }) => {
   const { t } = useT();
-  return <Link to="/settings" className="back"><ChevronLeft size={18} />{t('nav.settings')}</Link>;
+  return <Link to={to} className="back"><ChevronLeft size={18} />{t(to === '/settings' ? 'nav.settings' : 'set.access')}</Link>;
 };
 
 /** Read-only matrix of the default permissions of every role. */
@@ -56,7 +56,7 @@ export function Sessions() {
   const now = new Date().toISOString();
   return (
     <>
-      <Back />
+      <Back to="/settings" />
       <PageHeader title={t('sessions.title')} sub={t('sessions.sub')} />
       <Card>
         <ul className="list">{(q.data ?? []).map((s) => (
@@ -114,7 +114,7 @@ export function Profile() {
   };
   return (
     <>
-      <Back />
+      <Back to="/settings" />
       <PageHeader title={t('profile.title')} />
       <div className="grid grid-2">
         <Card>

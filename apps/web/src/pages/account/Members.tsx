@@ -95,7 +95,7 @@ export function Members() {
 
   return (
     <>
-      <Link to="/settings" className="back"><ChevronLeft size={18} />{t('nav.settings')}</Link>
+      <Link to="/settings/access" className="back"><ChevronLeft size={18} />{t('set.access')}</Link>
       <PageHeader title={t('members.title')} sub={t('members.sub')} action={
         actorCan.has('users.manage') && <button type="button" className="btn" onClick={() => setAdding(!adding)}><UserPlus size={18} />{t('members.add')}</button>} />
 

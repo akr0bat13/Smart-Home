@@ -15,7 +15,8 @@ import { Settings } from '../pages/Settings';
 import { Login, Setup, TokenPassword } from '../pages/account/AuthPages';
 import { Members } from '../pages/account/Members';
 import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/AccessPages';
-import { Integrations } from '../pages/account/Integrations';
+import { IntegrationDetails, Integrations } from '../pages/settings/Integrations';
+import { AccessPage, BackupPage, CommandsPage, HomeLocationPage } from '../pages/settings/Pages';
 import { ActivityLog } from '../pages/account/ActivityLog';
 import { api } from '../shared/api/client';
 import { useSession, useSettingsSync } from '../shared/api/session';
@@ -71,6 +72,8 @@ export function App() {
   const nav = (items: Item[]) => items.filter(allowed).map((i) => <NavItem key={i.to} {...i} />);
   const { pathname } = useLocation();
   const moreActive = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  /** Direct links get the same rule as the menu: a hidden row is also a closed route (the server still decides). */
+  const gate = (ok: boolean | undefined, title: string, el: ReactElement) => (!snapshot || ok ? el : <NoAccess title={t(title)} />);
   const guard = (path: string, title: string, el: ReactElement) => (!snapshot || allowed({ to: path, label: '', Icon: HomeIcon }) ? el : <NoAccess title={t(title)} />);
 
   return (
@@ -103,8 +106,13 @@ export function App() {
             <Route path="/settings/roles" element={<RolesMatrix />} />
             <Route path="/settings/sessions" element={<Sessions />} />
             <Route path="/settings/invitations" element={<Invitations />} />
-            <Route path="/settings/integrations" element={<Integrations />} />
-            <Route path="/settings/activity" element={<ActivityLog />} />
+            <Route path="/settings/integrations" element={gate(perms.has('integrations.view'), 'integrations.title', <Integrations />)} />
+            <Route path="/settings/integrations/:id" element={gate(perms.has('integrations.view'), 'integrations.title', <IntegrationDetails />)} />
+            <Route path="/settings/home" element={gate(snapshot?.appMode === 'live' && perms.has('irrigation.weather.view'), 'loc.title', <HomeLocationPage />)} />
+            <Route path="/settings/access" element={gate(perms.has('users.view') || perms.has('users.manage'), 'set.access', <AccessPage />)} />
+            <Route path="/settings/backup" element={gate(user?.role === 'owner', 'backup.title', <BackupPage />)} />
+            <Route path="/settings/commands" element={gate(user?.role === 'owner' && snapshot?.appMode === 'live', 'set.commands', <CommandsPage />)} />
+            <Route path="/settings/activity" element={gate(perms.has('audit.view'), 'activity.title', <ActivityLog />)} />
             <Route path="/login" element={<Login />} />
             <Route path="/setup" element={<Setup />} />
             <Route path="/accept" element={<TokenPassword kind="accept" />} />
