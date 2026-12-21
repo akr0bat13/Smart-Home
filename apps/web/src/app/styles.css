@@ -24,7 +24,7 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(26px, 5vw, 34px); letter-spacing: -.02em; line-height: 1.15; }
 h2 { font-size: 17px; letter-spacing: -.01em; }
 a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
@@ -109,15 +109,15 @@ main { padding: 16px 16px 8px; max-width: 1240px; margin: 0 auto; }
 .toggle[aria-checked='true'] { background: var(--accent); box-shadow: none; }
 .toggle[aria-checked='true'] span { transform: translateX(20px); background: var(--accent-ink); }
 .segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: 14px; max-width: 100%; }
-.segmented button { min-height: 38px; padding: 0 14px; border: 0; background: none; border-radius: 11px; color: var(--muted); white-space: nowrap; }
-.segmented button[aria-checked='true'] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.segmented button { min-height: 38px; padding: 0 14px; border: 0; background: none; border-radius: 11px; color: var(--ink); white-space: nowrap; }
+.segmented button:hover:not(:disabled):not([aria-checked='true']) { background: var(--surface); }
+.segmented button[aria-checked='true'] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .stepper button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 22px; line-height: 1; }
 .stepper output { min-width: 64px; text-align: center; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stepper output small { font-size: .6em; }
 @media (max-width: 380px) { .stepper output { min-width: 52px; font-size: 24px; } }
 input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; margin: 4px 0 0; }
-input[type='time'], input:not([type]), input[type='text'], input[type='password'], select { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); max-width: 100%; }
 .pill { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
 .pill-good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
 .pill-warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
@@ -559,7 +559,7 @@ div.srow { cursor: default; }
 .pgroup > summary + .prow, .scope-room > summary + .prow { border-top: 0; }
 .prow-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .prow-status { color: var(--muted); text-align: right; } .prow-status.is-deny { color: var(--bad); }
-.prow-select { min-height: 40px; max-width: 55%; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; padding: 0 8px; }
+.prow-select { max-width: 55%; }
 .pgroup, .scope-room { border-top: 1px solid var(--line); padding: 4px 0; }
 .pgroup > summary, .scope-room > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; font-weight: 500; }
 .scope-room > summary span:last-child { margin-left: auto; }
@@ -567,3 +567,23 @@ div.srow { cursor: default; }
 .session-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; } .session-head strong { overflow-wrap: anywhere; }
 .session-card .btn, .inv-card .btn { margin-top: 8px; }
 .onetime code { display: block; overflow-wrap: anywhere; margin: 8px 0; }
+
+/* Form controls: one look for every text-like field, select and textarea (:where keeps specificity at zero so component overrides still win) */
+:where(input:not([type]), input[type='text'], input[type='email'], input[type='password'], input[type='search'], input[type='tel'], input[type='url'], input[type='number'], input[type='date'], input[type='time'], input[type='datetime-local'], input[type='month'], input[type='week'], textarea, select) {
+  min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background-color: var(--surface); color: var(--ink); max-width: 100%;
+  accent-color: var(--accent); transition: border-color var(--ease), box-shadow var(--ease);
+}
+:where(textarea) { padding: 10px 12px; min-height: 96px; resize: vertical; }
+:where(input, select, textarea):where(:hover):not(:disabled):not(:focus) { border-color: var(--muted); }
+:where(input, select, textarea):where(:focus-visible):not([type='checkbox'], [type='radio'], [type='range']) { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+:where(input, textarea)[readonly] { background-color: var(--surface-2); }
+:where(input, select, textarea)[aria-invalid='true'] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+:where(input, textarea)::placeholder { color: var(--muted); opacity: .85; }
+:where(input[type='date'], input[type='time'], input[type='datetime-local'])::-webkit-datetime-edit { color: var(--ink); }
+:where(input[type='date'], input[type='time'], input[type='datetime-local'])::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .75; }
+:where(input[type='date'], input[type='time'], input[type='datetime-local']) { min-width: 0; text-align: left; }
+:where(input[type='checkbox'], input[type='radio'], input[type='range']) { accent-color: var(--accent); }
+input:-webkit-autofill, input:-webkit-autofill:focus, textarea:-webkit-autofill, select:-webkit-autofill { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); box-shadow: 0 0 0 100px var(--surface) inset; border-color: var(--line); transition: background-color 9999s; }
+:where(input, select, textarea):disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
+.field + .field, .field + .check { margin-top: 12px; }

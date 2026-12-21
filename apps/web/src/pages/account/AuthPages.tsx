@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
@@ -52,7 +52,6 @@ export function Login() {
         <Field label={t('auth.password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         {f.error && <p className="note" role="alert">{f.error}</p>}
         <button className="btn" disabled={f.busy}>{t('auth.signIn')}</button>
-        <Link to="/" className="muted center">{t('auth.continueDemo')}</Link>
       </form>
     </AuthShell>
   );

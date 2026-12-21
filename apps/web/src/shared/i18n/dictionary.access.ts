@@ -1,9 +1,8 @@
 /** Accounts, roles and permissions. [key, ru, en] */
 export const accessRows: [string, string, string][] = [
-  ['auth.login', 'Вход', 'Sign in'], ['auth.loginHint', 'Для управления реальным домом. Демо доступно без входа.', 'For the real home. The demo works without signing in.'],
+  ['auth.login', 'Вход', 'Sign in'], ['auth.loginHint', 'Вход для управления вашим домом.', 'Sign in to manage your home.'],
   ['auth.email', 'Email', 'Email'], ['auth.password', 'Пароль', 'Password'], ['auth.signIn', 'Войти', 'Sign in'],
-  ['auth.signOut', 'Выйти', 'Sign out'], ['auth.continueDemo', 'Продолжить в демо', 'Continue with the demo'],
-  ['auth.setup', 'Первый запуск', 'First setup'], ['auth.setupHint', 'Создайте владельца дома. Нужен одноразовый код из настроек Railway.', 'Create the home owner. You need the one-time code from Railway settings.'],
+  ['auth.signOut', 'Выйти', 'Sign out'], ['auth.setup', 'Первый запуск', 'First setup'], ['auth.setupHint', 'Создайте владельца дома. Нужен одноразовый код из настроек Railway.', 'Create the home owner. You need the one-time code from Railway settings.'],
   ['auth.setupToken', 'Код первого запуска', 'Setup code'], ['auth.name', 'Имя', 'Name'], ['auth.newPassword', 'Новый пароль', 'New password'],
   ['integrations.title', 'Интеграции', 'Integrations'], ['integrations.sub', 'Подключения к экосистемам. Секреты хранятся только на сервере.', 'Ecosystem connections. Secrets stay on the server.'],
   ['integrations.devices', 'Устройств', 'Devices'], ['integrations.lastSync', 'Последняя синхронизация', 'Last sync'], ['integrations.never', 'нет', 'never'],

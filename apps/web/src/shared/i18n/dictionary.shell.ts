@@ -6,7 +6,7 @@ export const shellRows: [string, string, string][] = [
   ['acc.failed', 'Не удалось выполнить. Попробуйте ещё раз.', 'Could not complete. Try again.'], ['acc.copied', 'Скопировано', 'Copied'], ['acc.share', 'Поделиться', 'Share'],
   ['acc.account', 'Аккаунт', 'Account'], ['acc.myRights', 'Мои права', 'My rights'], ['acc.sections', 'Разделы', 'Sections'], ['acc.noRooms', 'Комнат нет', 'No rooms'],
   ['acc.none', 'Нет', 'None'], ['acc.adminFns', 'Административные функции', 'Administrative functions'],
-  ['acc.rightsNote', 'Показано то, что разрешил сервер для этого входа. Изменить права может владелец или администратор.', 'This is what the server allows for this sign-in. Owners and admins can change it.'],
+  ['acc.rightsNote', 'Это не полный перечень: срок временного доступа и ограничения отдельных устройств здесь пока не показываются. Итоговое решение всегда принимает сервер.', 'This is not a complete list: temporary-access expiry and single-device limits are not shown here yet. The server always makes the final decision.'],
   ['acc.lvl.none', 'Нет доступа', 'No access'], ['acc.lvl.view', 'Только просмотр', 'View only'], ['acc.lvl.control', 'Просмотр и управление', 'View and control'],
   ['acc.unknownDevice', 'Неизвестное устройство', 'Unknown device'], ['acc.signedIn', 'Вход', 'Signed in'],
   ['acc.endOthers', 'Завершить остальные сеансы', 'End all other sessions'], ['acc.endOne', 'Завершить сеанс', 'End session'],

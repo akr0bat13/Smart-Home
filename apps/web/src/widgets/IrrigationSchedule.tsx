@@ -6,7 +6,7 @@ import { api, type AutoSettings, type ScheduleBody, type SchedulesData } from '.
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { useSession } from '../shared/api/session';
-import { Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
+import { BottomSheet, Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const bangkokDate = (offset: number) => new Date(Date.now() + 7 * 36e5 + offset * 864e5).toISOString().slice(0, 10);
@@ -123,6 +123,7 @@ export function IrrigationSchedule() {
   const canManage = perms.includes('irrigation.schedule.manage');
   const autoOn = (snapshot?.liveCommands ?? []).includes('irrigation.auto');
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
+  const [askDelete, setAskDelete] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['irr-schedules'], queryFn: api.irrigationSchedules, enabled: canView, refetchInterval: 30_000 });
   const toggle = useMutation({ mutationFn: (r: Rule) => api.updateSchedule(r.id, { enabled: !r.enabled }), onSuccess: () => void refreshRules(qc) });
   const del = useMutation({ mutationFn: (id: string) => api.deleteSchedule(id), onSuccess: () => void refreshRules(qc) });
@@ -152,7 +153,7 @@ export function IrrigationSchedule() {
             <div className="chips">
               <Toggle label={t('sched.enabled')} checked={r.enabled} disabled={!canManage || toggle.isPending} onChange={() => toggle.mutate(r)} />
               {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.edit')} onClick={() => setEditing(r)}><Pencil size={16} /></button>}
-              {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.delete')} onClick={() => { if (window.confirm(t('sched.confirmDelete'))) del.mutate(r.id); }}><Trash2 size={16} /></button>}
+              {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.delete')} onClick={() => setAskDelete(r.id)}><Trash2 size={16} /></button>}
             </div>
           </li>
         ))}
@@ -168,6 +169,13 @@ export function IrrigationSchedule() {
             <p className="muted">{t(`sched.res.${r.result}`)}{r.detail ? ` — ${r.detail}` : ''}</p></div></li>))}</ul>
       </>}
       <p className="field-hint">{t('sched.deps')}</p>
+      {askDelete && (
+        <BottomSheet title={t('sched.delete')} onClose={() => setAskDelete(null)}>
+          <p className="muted">{t('sched.confirmDelete')}</p>
+          <div className="sheet-actions"><button type="button" className="btn btn-lg" onClick={() => setAskDelete(null)}>{t('sched.cancel')}</button>
+            <button type="button" className="btn btn-stop btn-lg" disabled={del.isPending} onClick={() => { del.mutate(askDelete); setAskDelete(null); }}>{t('sched.delete')}</button></div>
+        </BottomSheet>
+      )}
     </Card>
   );
 }

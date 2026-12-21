@@ -29,7 +29,7 @@ async function open(ctxOpts, s, path = '/settings/profile') {
   await p.route('**/api/snapshot', async (rt) => {
     let r = await rt.fetch();
     for (let i = 0; i < 4 && !r.ok(); i++) { await new Promise((x) => setTimeout(x, 2000)); r = await rt.fetch(); }
-    const j = await r.json(); j.appMode = 'live'; j.access.permissions = s.perms ?? ROLE_PERMS[s.role]; rt.fulfill({ json: j });
+    let j; try { j = await r.json(); } catch { return; } j.appMode = 'live'; j.access.permissions = s.perms ?? ROLE_PERMS[s.role]; rt.fulfill({ json: j });
   });
   await route('**/api/auth/session', (_, r) => r.fulfill({ json: { authenticated: true, user: { id: 'me', name: 'Oleg', email: 'oleg@example.com', role: s.role, homeId: 'h' } } }));
   await route('**/api/me/settings', (_, r) => r.fulfill({ status: 401, json: {} }));
@@ -107,8 +107,8 @@ const gone = async (p, path, label) => { await p.goto(base + path, { waitUntil: 
   check(/settings\/members\/anna\/edit$/.test(c.p.url()) && await c.p.locator('.btn-primary', { hasText: 'Сохранить' }).isEnabled(), 'failed save keeps the draft, nothing shown as applied'); await shot(c.p, 'access-save-error'); await c.ctx.close();
   c = await open(M, sc({ role: 'admin', perms: [...ROLE_PERMS.admin, 'users.manage'] }), '/settings/members/anna/edit'); await c.p.waitForSelector('.sub-title'); await openAll(c.p);
   const cam = c.p.locator('.prow', { hasText: 'Камеры' }).first(); // a permission the admin does not hold cannot be granted from the UI
-  const opt = c.p.locator('.prow', { has: c.p.locator('select') }).filter({ hasText: /камер/i }).first().locator('option[value=allow]');
-  check(await opt.count() === 0 || await opt.isDisabled(), 'cannot grant what the actor lacks'); void cam; await c.ctx.close();
+  const opt = c.p.locator('.pgroup .prow', { has: c.p.locator('select') }).filter({ hasText: /камер/i }).first().locator('option[value=allow]');
+  check(await opt.count() > 0 && await opt.isDisabled(), 'cannot grant what the actor lacks'); void cam; await c.ctx.close();
   c = await open(M, sc({ role: 'admin', perms: [...ROLE_PERMS.admin, 'users.manage'] }), '/settings/members/me/edit'); await c.p.waitForTimeout(500); check(/settings\/profile/.test(c.p.url()) || !/edit$/.test(c.p.url()), 'cannot edit yourself or the owner'); await c.ctx.close();
   c = await open(M, sc(), '/settings/members/anna'); await c.p.waitForSelector('[data-testid=edit-access]'); await c.p.click('text=Отозвать доступ'); await c.p.waitForSelector('.sheet'); await c.p.click('.sheet >> text=Отмена'); check(c.writes.length === 0, 'cancel revoke: nothing sent'); await c.ctx.close();
 }

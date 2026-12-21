@@ -261,8 +261,8 @@ export function MemberEdit() {
   const start: MemberInput | null = m ? { ...m, role: m.role as MemberInput['role'] } : null;
   const save = useMutation({ mutationFn: () => api.updateMember(m!.id, draft!), onSuccess: async () => { setSaved(true); await qc.invalidateQueries({ queryKey: ['members'] }); nav(`/settings/members/${m!.id}`); }, onError: () => setSummary(false) });
   if (!user || q.isError || (q.isSuccess && !m)) return <NoAccess title={t('acc.edit')} />;
-  if (!m || !start) return null;
-  if (!(snapshot?.access.permissions.includes('users.manage') && m.id !== user.id && ROLE_RANK[m.role] < ROLE_RANK[user.role])) return <Navigate to={`/settings/members/${m.id}`} replace />;
+  if (!m || !start || !snapshot) return null; // wait for the snapshot: a direct link must not be bounced before the permissions are known
+  if (!(snapshot.access.permissions.includes('users.manage') && m.id !== user.id && ROLE_RANK[m.role] < ROLE_RANK[user.role])) return <Navigate to={`/settings/members/${m.id}`} replace />;
   const cur = draft ?? start;
   const dirty = isDirty(start, cur) && !saved;
   const d = diffAccess(start, cur);
@@ -308,8 +308,8 @@ export function Invite() {
       <UnsavedGuard dirty={dirty} />
       {created ? <OneTimeLink path="/accept" token={created} hintKey="members.inviteHint" /> : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}>
-          <Card><label className="field"><span>{t('auth.name')}</span><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></label>
-            <label className="field"><span>{t('auth.email')}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label></Card>
+          <Card><label className="field"><span>{t('auth.name')}</span><input value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} required maxLength={80} /></label>
+            <label className="field"><span>{t('auth.email')}</span><input type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} required /></label></Card>
           <PermissionEditor value={draft} onChange={setDraft} rooms={snapshot.rooms} devices={snapshot.devices} actorCan={new Set(snapshot.access.permissions)} />
           {invite.isError && <p className="intg-error" role="alert">{t('members.inviteFailed')}</p>}
           <div className="rf-actions"><button className="btn btn-primary btn-lg" disabled={invite.isPending}>{t('members.createInvite')}</button></div>
