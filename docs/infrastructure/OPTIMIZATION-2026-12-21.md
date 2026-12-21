@@ -121,12 +121,15 @@ Findings:
 ## 8. Cost control: what to measure and when
 The table is filled from real data after the change (HA RAM, HA CPU, backend RAM, Postgres RAM, restarts, integration errors, Railway usage). Baseline today: HA 955 MB, backend 278 MB (RSS 103 MB), Postgres 47 MB, usage $3.09 at 30.7% of the period; Railway's own projection ($6.48) does not match its metrics, so the **daily increase** of `get-bill` is the measure that counts.
 
-| Metric | Before | +1 h | +12 h | +24 h | +72 h |
+| Metric | Before | After restart (12:52) | +1 h | +24 h | +72 h |
 |---|---|---|---|---|---|
-| HA RAM (Railway) | 955 MB | to fill | to fill | to fill | to fill |
-| HA CPU | 0.002 core | | | | |
+| HA RAM (Railway) | 935-955 MB | 632 MB (-32 %) | to fill | to fill | to fill |
+| HA CPU | 0.001-0.002 core | start-up only, then idle | | | |
+| HA loaded components | 184 | 165 (entities 115 = 115, same domains) | | | |
 | Backend RAM (Railway / RSS) | 278 / 103 MB | | | | |
 | PostgreSQL RAM | 47 MB | | | | |
 | Restarts | 0 in 23 h | | | | |
 | Integration errors | 143 log lines in 23 h (noise) | | | | |
-| Railway usage | $3.09 | | | | |
+| Railway usage (get-bill) | $3.09 | $3.12 | | | |
+
+Switched 2026-12-21 12:47 Bangkok (`HA_CONFIG_PROFILE=minimal`, deployment c9ebc50f). Rollback: set the variable to `default` and redeploy with a commit that contains start.sh. Note: changing a variable on this service auto-deploys the stale `main` branch ("Initial commit", Railpack, fails harmlessly); always follow with `redeploy` of the feature commit.
