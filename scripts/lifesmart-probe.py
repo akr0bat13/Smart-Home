@@ -4,7 +4,7 @@
 Stage 1 (default, no credentials): TCP-connect to hub:8888 only.
 Stage 2 (--login): ONE login attempt + one device-list request. Password comes from
 env LS_LOCAL_PASSWORD or a hidden prompt; it is never printed. No retries (avoids lockout).
-Needs a clone of github.com/MapleEve/ha-lifesmart passed as --lib (only core/protocol.py is loaded).
+Needs a clone of github.com/MapleEve/lifesmart-for-homeassistant passed as --lib (only core/protocol.py is loaded).
 """
 import argparse, asyncio, getpass, importlib.util, os, sys, types
 from collections import Counter

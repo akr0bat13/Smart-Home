@@ -55,7 +55,7 @@ Everything here needs the owner's decision before anything is installed. Costs: 
 ### Проверка с MacBook (только чтение, временная)
 Скрипт: `scripts/lifesmart-probe.py`. Отправляет **только** запросы чтения, команд устройствам нет.
 1. Шаг 1 (без пароля): `python3 scripts/lifesmart-probe.py 192.168.1.107` — отвечает ли хаб по TCP :8888. Ничего не меняет.
-2. Шаг 2 (опционально, только с твоего явного «да»): `git clone https://github.com/MapleEve/ha-lifesmart /tmp/ls` затем
+2. Шаг 2 (опционально, только с твоего явного «да»): `git clone https://github.com/MapleEve/lifesmart-for-homeassistant /tmp/ls` затем
    `python3 scripts/lifesmart-probe.py 192.168.1.107 --login --lib /tmp/ls/custom_components/lifesmart` —
    ОДНА попытка входа (без повторов и перебора), пароль берётся из скрытого ввода/переменной `LS_LOCAL_PASSWORD`, нигде не печатается;
    затем один запрос списка устройств. Пароль локального API — тот, что задан/показан в приложении LifeSmart; если его нет — останавливаемся.
