@@ -1,5 +1,14 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['app.none', 'Нет подключённых устройств', 'No connected devices'],
+  ['app.online.one', '{n} устройство на связи', '{n} device online'], ['app.online.few', '{n} устройства на связи', '{n} devices online'], ['app.online.many', '{n} устройств на связи', '{n} devices online'],
+  ['app.partial', '{a} из {b} устройств на связи', '{a} of {b} devices online'],
+  ['app.stale', 'Данные устарели', 'Data is stale'], ['app.online1', 'На связи', 'Online'],
+  ['app.set', 'Задано {n}°C', 'Set {n}°C'], ['app.setLabel', 'Задать', 'Set to'], ['app.temperature', 'Температура', 'Temperature'],
+  ['app.noData', 'Нет данных', 'No data'], ['app.faultCode', 'Устройство сообщило об ошибке. Код: {code}', 'The device reported an error. Code: {code}'],
+  ['app.washDone', 'Цикл завершён', 'Cycle finished'], ['app.left', 'осталось', 'left'],
+  ['app.noControl', 'Нет прав или управление выключено владельцем', 'Control is not allowed for you or switched off by the owner'],
+  ['app.applying', 'Применяем…', 'Applying…'],
   ['rf.unsaved', 'У вас есть несохранённые изменения', 'You have unsaved changes'],
   ['rf.keep', 'Продолжить редактирование', 'Keep editing'],
   ['rf.leave', 'Выйти без сохранения', 'Leave without saving'],

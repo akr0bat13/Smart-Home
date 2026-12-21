@@ -13,8 +13,8 @@ type S = { statusRaw?: string | null; runStatus?: string | null; door?: string |
 const DELAYS = [60, 120, 180, 360];
 
 /** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
-export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
-  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string;
+export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: {
+  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string; bare?: boolean;
 }) {
   const { t, lang } = useT();
   const s = d.state as S;
@@ -34,8 +34,8 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
   const delayShown = delayOn || delayMin > 0;
   const blockers = [R.settings, R.delay, R.start].map(why).filter((x): x is string => !!x);
   const firstWhy = R.phase === 'off' ? t('wl.offHelp') : blockers[0];
-  return (
-    <Card>
+  const header = (
+    <>
       <div className="ac-head">
         <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
         <div className="ac-title"><h2>{d.name}</h2><p className="muted">{d.model}</p></div>
@@ -49,6 +49,10 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
         </>}
       </div>
 
+    </>
+  );
+  const body = (
+    <>
       {R.settings.show && (
         <div className="stack">
           {sel('program', t('live.program'), can?.program, s.program)}
@@ -96,7 +100,8 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
       </div>
       {firstWhy && <p className="note">{firstWhy}</p>}
       {note && <p className="note">{note}</p>}
-      <p className="muted">{t('washer.door')}: {t(statusKey(s.door))} · {t('live.fault')}: {s.fault === 'No Faults' || !s.fault ? t('st.noFaults') : s.fault} · {t('live.updated')}: {updated}</p>
-    </Card>
+      {!bare && <p className="muted">{t('washer.door')}: {t(statusKey(s.door))} · {t('live.fault')}: {s.fault === 'No Faults' || !s.fault ? t('st.noFaults') : s.fault} · {t('live.updated')}: {updated}</p>}
+    </>
   );
+  return bare ? <div className="stack">{body}</div> : <Card>{header}{body}</Card>;
 }

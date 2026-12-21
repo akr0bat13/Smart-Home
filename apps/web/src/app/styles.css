@@ -433,3 +433,29 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .sched-rules[open] .chev { transform: rotate(90deg); } .chev { transition: transform .15s; flex: none; color: var(--muted); }
 @media (min-width: 768px) { .rf-actions { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
 @media (min-width: 1024px) { .rf-actions { bottom: 0; } .rules-create { width: auto; flex: none; } }
+
+/* Appliances cards: content height, measured values big, setpoints small */
+.appl { display: grid; gap: 12px; align-content: start; }
+.appl-off { opacity: .85; }
+.appl-head { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.appl-head .device-main { display: grid; flex: 1; min-width: 0; }
+.appl-head .device-main span { font-size: 13px; }
+.temps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.temp { display: grid; gap: 2px; padding: 12px; border-radius: 14px; background: var(--accent-soft); }
+.temp-label { font-size: 13px; color: var(--muted); }
+.temp-val { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.appl-row, .appl-state { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.appl-state strong { font-size: 18px; }
+.appl-state.is-on strong { color: var(--accent); }
+.appl-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.more-btn { display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; min-height: 44px; }
+.status-line { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot-good { background: var(--good); } .dot-warn { background: var(--warn); }
+.appl-sub { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zone { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zone > div:first-child { display: grid; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; }
+.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.appl-grid { align-items: start; }

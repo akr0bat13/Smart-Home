@@ -40,7 +40,7 @@ export const accessRows: [string, string, string][] = [
   ['st.lockLevel', 'Люк заблокирован: высокий уровень воды', 'Locked: high water level'],
   ['st.lockSpeed', 'Люк заблокирован: вращение барабана', 'Locked: drum spinning'],
   ['st.mCustom', 'Пользовательский', 'Custom'],
-  ['st.mAuto', 'Авто', 'Auto'],
+  ['st.mAuto', 'Автоматический', 'Auto'],
   ['st.mCool', 'Быстрое охлаждение', 'Super cool'],
   ['st.mFreeze', 'Быстрая заморозка', 'Super freeze'],
   ['st.unknown', 'Состояние неизвестно', 'State unknown'],
