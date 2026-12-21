@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { buildApp } from './app.js';
+import { LiveHub } from './live/hub.js';
 import { decryptBackup, exportBackup, importBackup } from './backup.js';
 
 const PW = 'correct horse battery staple';
@@ -24,5 +25,35 @@ it('backup: encrypted export restores into an empty database, refuses a wrong pa
   expect((await b.db.query('select email from users'))[0]).toEqual({ email: 'o@example.com' });
   await expect(importBackup(b.db, decryptBackup(file, 'a long enough passphrase'))).rejects.toThrow(); // database is no longer empty
   await a.app.close(); await b.app.close();
+  delete process.env.BOOTSTRAP_TOKEN;
+}, 30000);
+
+it('backup route: live owner downloads, others are refused, damaged file is rejected, last time is reported', async () => {
+  process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
+  const a = await buildApp({ relaxLimits: true, hub: new LiveHub({ states: async () => [] } as never) });
+  const call = (cookie: string | undefined, method: 'GET' | 'POST', url: string, payload?: object) => a.app.inject({ method, url, payload, headers: { ...H, ...(cookie ? { cookie } : {}) } });
+  await call(undefined, 'POST', '/api/auth/setup', { setupToken: 'bootstrap-token-for-tests', email: 'o@example.com', name: 'O', password: PW });
+  const login = async (email: string) => { const r = await call(undefined, 'POST', '/api/auth/login', { email, password: PW }); return `${r.cookies[0]!.name}=${r.cookies[0]!.value}`; };
+  const owner = await login('o@example.com');
+  const inv = await call(owner, 'POST', '/api/invitations', { email: 'v@example.com', name: 'V', role: 'viewer' });
+  await call(undefined, 'POST', '/api/auth/accept-invite', { token: inv.json().token, password: PW });
+  const viewer = await login('v@example.com');
+
+  expect((await call(undefined, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' })).statusCode).toBe(401);
+  expect((await call(viewer, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' })).statusCode).toBe(403);
+  expect((await call(owner, 'POST', '/api/admin/backup', { passphrase: 'short' })).statusCode).toBe(400);
+  expect((await call(owner, 'GET', '/api/admin/backup/last')).json().at).toBeNull();
+
+  // the real case that failed on Railway: the owner is in Live mode
+  expect((await call(owner, 'POST', '/api/mode', { mode: 'live' })).statusCode).toBe(200);
+  const r = await call(owner, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' });
+  expect(r.statusCode).toBe(200);
+  expect(r.headers['content-disposition']).toMatch(/smart-home-\d{8}-\d{4}\.shbak/);
+  const data = decryptBackup(r.rawPayload, 'a long enough passphrase');
+  expect(Object.keys(data)).toEqual(expect.arrayContaining(['users', 'memberships', 'home_location', 'irrigation_schedules', 'audit_log']));
+  expect(() => decryptBackup(Buffer.from(r.rawPayload.subarray(0, 40)), 'a long enough passphrase')).toThrow(); // truncated
+  expect(() => decryptBackup(Buffer.from('not a backup'), 'a long enough passphrase')).toThrow();
+  expect((await call(owner, 'GET', '/api/admin/backup/last')).json().at).toMatch(/^20/);
+  await a.app.close();
   delete process.env.BOOTSTRAP_TOKEN;
 }, 30000);

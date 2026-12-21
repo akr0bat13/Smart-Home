@@ -59,7 +59,15 @@ export function registerBackupRoutes(app: FastifyInstance, d: { db: Db; needUser
     if (p.role !== 'owner') throw new AuthError('forbidden', 'only the owner can export a backup');
     const { passphrase } = z.object({ passphrase: pass }).parse(req.body);
     const file = await exportBackup(d.db, passphrase);
-    return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="smart-home-${new Date().toISOString().slice(0, 10)}.shbak"`).send(file);
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+    return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="smart-home-${stamp}.shbak"`).send(file);
+  });
+  // When the last successful export happened (from the activity log), so the owner knows how old the newest copy is.
+  app.get('/api/admin/backup/last', async (req) => {
+    const p = d.needUser(req, 'integrations.manage');
+    if (p.role !== 'owner') throw new AuthError('forbidden', 'only the owner can export a backup');
+    const [r] = await d.db.query<{ at: Date }>("select at from audit_log where home_id = $1 and action = 'backup.export' and result = 'ok' order by id desc limit 1", [p.homeId]);
+    return { at: r ? new Date(r.at).toISOString() : null };
   });
   // Disaster recovery: same one-time BOOTSTRAP_TOKEN as first setup, and only while the database has no users.
   app.post('/api/admin/restore', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {

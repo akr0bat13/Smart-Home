@@ -52,7 +52,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   });
   // Live mode never touches the demo sandbox: only account, settings and integration routes may write.
   app.addHook('onRequest', async (req) => {
-    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live|notifications)(\/|$|\?)/.test(req.url))
+    if (req.principal?.mode === 'live' && req.method !== 'GET' && req.url.startsWith('/api/') && !/^\/api\/(auth|mode|me|integrations|members|invitations|live|notifications|admin)(\/|$|\?)/.test(req.url))
       throw new HttpError(409, 'live_mode_read_only');
   });
   /** The demo home of this caller: per session for signed-in users, per cookie for visitors. */

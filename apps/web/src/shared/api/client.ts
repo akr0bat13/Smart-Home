@@ -75,6 +75,7 @@ export const api = {
   irrigationHistory: () => request<{ runs: { started_at: string | null; ended_at: string; duration_sec: number | null; liters: number | null; liters_quality?: string; observation?: string; source: string }[]; days: { day: string; runs: number; liters: number; measured: number; seconds: number }[]; since: string | null }>('/live/irrigation/history'),
   liveWeather: () => request<{ available: boolean; reason?: 'no_location' | 'unavailable'; location?: HomeLocation; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string };
     hourly: { datetime: string; temperature?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[]; daily: { datetime: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[] }>('/live/weather'),
+  lastBackup: () => request<{ at: string | null }>('/admin/backup/last'),
   homeLocation: () => request<{ location: HomeLocation | null }>('/live/home-location'),
   checkHomeLocation: (b: Omit<HomeLocation, 'source'>) => request<{ ok: boolean; hours?: number; error?: string }>('/live/home-location/check', 'POST', b),
   saveHomeLocation: (b: Omit<HomeLocation, 'source'>) => request<{ location: HomeLocation }>('/live/home-location', 'PUT', b),
