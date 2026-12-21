@@ -1,5 +1,14 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['energy.solarGen', 'Солнечная генерация', 'Solar generation'], ['energy.power', 'Текущая мощность', 'Current power'],
+  ['energy.produced', 'Выработано сегодня', 'Produced today'], ['energy.chartTitle', 'Генерация сегодня', 'Generation today'],
+  ['energy.st.ok', 'Станция на связи', 'Station online'], ['energy.st.none', 'Нет подключения', 'Not connected'],
+  ['energy.st.err', 'Ошибка подключения', 'Connection error'], ['energy.st.stale', 'Данные устарели', 'Data is stale'],
+  ['energy.station', 'Солнечная станция', 'Solar station'], ['energy.notConnected', 'SolarCloud не подключён', 'SolarCloud is not connected'],
+  ['energy.afterConnect', 'Данные о генерации появятся после подключения', 'Generation data will appear once connected'],
+  ['energy.updated', 'Обновлено в {time}', 'Updated at {time}'], ['energy.noData', 'Нет данных', 'No data'],
+  ['energy.kw', 'кВт', 'kW'], ['energy.w', 'Вт', 'W'], ['energy.kwh', 'кВт·ч', 'kWh'],
+  ['energy.lastKnown', 'Последние известные значения, не текущие измерения', 'Last known values, not current measurements'],
   ['app.retryHint', 'Неуспешные изменения остались в полях: можно повторить только их', 'Failed changes stay in the fields: you can retry only those'],
   ['app.doorUnknown', 'Состояние двери неизвестно', 'Door state unknown'],
   ['climate.byCommand', 'По последней команде', 'By last command'], ['climate.set', 'Задано', 'Set'],
