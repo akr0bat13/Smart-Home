@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, WifiOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
@@ -39,7 +39,7 @@ function useAc(device: Device) {
   const [busy, setBusy] = useState(false);
   const allowed = (snapshot?.access.permissions ?? []).includes('climate.control' as never);
   const truth = truthOf(device);
-  const usable = allowed && !offlineApp && (truth === 'confirmed' || truth === 'assumed' || truth === 'unknown');
+  const usable = allowed && can(device, 'power') && !offlineApp && (truth === 'confirmed' || truth === 'assumed' || truth === 'unknown');
   const run = async (cmd: Parameters<typeof send>[0]) => { setBusy(true); try { await send(cmd); } finally { setBusy(false); } };
   return { a: stateOf<AcState>(device), usable, busy, run, allowed };
 }
@@ -89,6 +89,20 @@ export function ClimateCard({ device, onOpen }: { device: Device; onOpen: () => 
   );
 }
 
+type Reported = { fan?: string | null; swingV?: string | null; swingH?: string | null }; // temperature limits are not shown: HA's 16–36 is an integration setting, the unit itself reports 16–31
+/** Read-only phase: the values the device reports, shown as received (codes are not translated or guessed). */
+function ReportedAc({ a }: { a: AcState & Reported }) {
+  const { t } = useT();
+  const rows: [string, string][] = [['climate.fanNow', a.fan ?? ''], ['climate.swingV', a.swingV ?? ''], ['climate.swingH', a.swingH ?? '']];
+  const shown = rows.filter(([, v]) => v);
+  return (
+    <>
+      <div className="stack"><strong>{t('climate.mode')}</strong><span>{t(`mode.${a.mode}`)}</span></div>
+      {shown.length > 0 && <dl className="kv">{shown.map(([k, v]) => <Fragment key={k}><dt>{t(k)}</dt><dd>{v}</dd></Fragment>)}</dl>}
+    </>
+  );
+}
+
 export function ClimateSheet({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t, lang } = useT();
   const { snapshot } = useHome();
@@ -107,11 +121,13 @@ export function ClimateSheet({ device, onClose }: { device: Device; onClose: () 
           {device.stateAccuracy === 'assumed' && <p className="note">{t('climate.assumedHint')}</p>}
           {device.stale && <p className="note">{t('app.stale')}{device.syncedAt ? `: ${fmtStamp(device.syncedAt, lang, snapshot?.serverTime ?? new Date().toISOString())}` : ''}</p>}
           {!allowed && <p className="field-hint">{t('climate.readOnly')}</p>}
+          {!can(device, 'power') && <p className="note">{t('climate.realReadOnly')}</p>}
           <div className="zone"><strong>{t('climate.power')}</strong><Toggle label={t('climate.power')} checked={a.on} disabled={off} onChange={(on) => void run({ type: 'power', on })} /></div>
           <div className="clim-temps">
             <div><span className="muted">{t('climate.room')}</span><strong className="temp-val">{roomTemp(device, lang)}</strong>{!can(device, 'room_temp') && <span className="muted small">{t('climate.noRoomTemp')}</span>}</div>
             <div className="clim-set"><span className="muted">{t('climate.set')}</span><TargetControl device={device} disabled={off || !can(device, 'target_temp')} /></div>
           </div>
+          {!can(device, 'power') && <ReportedAc a={a as AcState & Reported} />}
           {can(device, 'mode') && <div className="stack"><strong>{t('climate.mode')}</strong>
             <Segmented label={t('climate.mode')} value={a.mode as (typeof MODES)[number]} disabled={off} options={MODES.map((m) => ({ value: m, label: t(`mode.${m}`) }))} onChange={(value) => void run({ type: 'mode', value })} /></div>}
           {can(device, 'fan') && <div className="stack"><strong>{t('climate.fan')}</strong>

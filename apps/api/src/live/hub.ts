@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { Device } from '@smart-home/shared';
-import { HaClient, mapFridge, mapIrrigation, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
+import { HaClient, mapFridge, mapIrrigation, mapTclClimate, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
 
 export interface LiveEvent { id: string; at: string; kind: 'appliance' | 'irrigation'; key: string; level: 'info' | 'warning'; params: Record<string, string>; read: boolean }
 
@@ -249,7 +249,7 @@ export class LiveHub extends EventEmitter {
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    return [mapFridge(all), mapWasher(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
+    return [mapFridge(all), mapWasher(all), mapTclClimate(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
   }
 
