@@ -15,6 +15,7 @@ let state = load();
 export function applyTheme(theme: Theme) {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', dark ? '#141618' : '#f5f6f7')); // explicit choice beats the OS media query
   localStorage.setItem('sh.theme', theme); // read by theme-init.js before first paint
 }
 
