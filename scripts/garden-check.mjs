@@ -41,7 +41,7 @@ for (const theme of ['light', 'dark']) {
   check(await p.locator('.g-weather', { hasText: 'Нет данных' }).count() || await p.locator('.g-weather .g-line').count(), 'no weather state missing');
   await shot(p, 'garden-nodata-390'); await ctx.close();
 }
-for (const [o, text, name] of [[{ online: false }, 'Контроллер недоступен', 'offline'], [{ stale: true }, 'Данные устарели', 'stale'], [{ weather: 'old' }, 'Прогноз устарел', 'oldweather'], [{ weather: 'rain' }, 'Возможен дождь', 'rain']]) {
+for (const [o, text, name] of [[{ online: false }, 'Контроллер недоступен', 'offline'], [{ stale: true }, 'Данные устарели', 'stale'], [{ weather: 'old' }, 'Прогноз устарел', 'oldweather'], [{ weather: 'rain' }, 'вероятность дождя', 'rain']]) {
   const { p, ctx } = await page({ ...M }, scenario(o));
   await p.goto(base + '/garden', { waitUntil: 'networkidle' }); await p.waitForSelector('.g-control');
   check(await p.locator('.garden', { hasText: text }).count(), `${name}: "${text}" missing`);

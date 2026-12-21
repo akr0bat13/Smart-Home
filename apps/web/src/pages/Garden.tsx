@@ -153,11 +153,11 @@ function RainNow() {
         <>
           {c && <p className="g-now"><strong>{c.temperature != null ? `${Math.round(c.temperature)}${c.unit}` : '—'}</strong> · {WX.includes(c.condition) ? t(`wxl.${c.condition}`) : '—'}</p>}
           {prec != null && <p className="muted">{t('garden.precipNow')}: {prec.toLocaleString(lang, { maximumFractionDigits: 1 })} {t('unit.mm')}{c?.intervalSec ? ` ${t('garden.perInterval', { n: Math.round(c.intervalSec / 60) })}` : ''}</p>}
-          {win.length > 0 && !old && <p className="g-line">{t('garden.next3')}: {rain ? t('garden.rainExpected', { p: maxP }) : t('garden.noRain')}</p>}
+          {win.length > 0 && !old && <p className="g-line">{t('garden.next3')}: {rain ? t('garden.rainProb', { p: maxP }) : t('garden.noRain')}</p>}
           {old && <p className="note" role="status">{t('garden.forecastOld')}</p>}
         </>
       )}
-      <p className="muted small">Open-Meteo · {t('garden.modelShort')}{w?.forecastAt ? ` · ${t('live.updated')} ${hm(w.forecastAt)}` : ''}</p>
+      <p className="muted small">Open-Meteo · {t('garden.modelShort')}{w?.forecastAt ? ` · ${t('garden.updatedAt')} ${hm(w.forecastAt)}` : ''}</p>
     </section>
   );
 }

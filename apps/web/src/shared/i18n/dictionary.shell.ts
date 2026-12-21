@@ -150,7 +150,7 @@ export const shellRows: [string, string, string][] = [
   ['garden.nextHours', 'На ближайшие {n} ч', 'For the next {n} h'],
   ['garden.noRain', 'Дождь не ожидается', 'No rain expected'],
   ['garden.rainExpected', 'Возможен дождь: до {p}%', 'Rain possible: up to {p}%'],
-  ['garden.weatherHome', 'Погода у дома', 'Weather at home'], ['garden.precipNow', 'Осадки', 'Precipitation'], ['garden.perInterval', 'за {n} мин', 'in {n} min'], ['garden.next3', 'Ближайшие 3 часа', 'Next 3 hours'], ['garden.modelShort', 'модельная оценка, не датчик дождя', 'model estimate, not a rain sensor'],
+  ['garden.rainProb', 'вероятность дождя до {p}%', 'rain probability up to {p}%'], ['garden.updatedAt', 'обновлено в', 'updated at'], ['garden.weatherHome', 'Погода у дома', 'Weather at home'], ['garden.precipNow', 'Осадки', 'Precipitation'], ['garden.perInterval', 'за {n} мин', 'in {n} min'], ['garden.next3', 'Ближайшие 3 часа', 'Next 3 hours'], ['garden.modelShort', 'модельная оценка, не датчик дождя', 'model estimate, not a rain sensor'],
   ['garden.forecastOld', 'Прогноз устарел', 'Forecast is out of date'],
   ['garden.source', 'Open-Meteo · Модельный прогноз', 'Open-Meteo · Model forecast'],
   ['garden.sourceLong', 'Источник: Open-Meteo. Это модельный прогноз, а не показания датчика дождя возле дома.', 'Source: Open-Meteo. This is a model forecast, not a reading from a rain sensor at the house.'],

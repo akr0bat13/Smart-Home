@@ -382,7 +382,6 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 }
 .rooms-content .stack { gap: 0; }
 .more-btn { justify-self: end; min-height: 36px; padding: 0 12px; border: 0; background: none; color: var(--accent); font-weight: 600; }
-.sheet.side { padding-top: var(--sat); }
 .search input, .search input:focus-visible { border: 0; outline: 0; box-shadow: none; border-radius: 0; }
 .search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Garden */
