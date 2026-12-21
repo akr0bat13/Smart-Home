@@ -1,4 +1,5 @@
 import { accessRows } from './dictionary.access';
+import { shellRows } from './dictionary.shell';
 
 /** [key, ru, en]. Seeded device/room/event names from the API are keys in this table. */
 const baseRows: [string, string, string][] = [
@@ -131,4 +132,4 @@ const baseRows: [string, string, string][] = [
   ['auto.armAway', 'Охрана при уходе', 'Arm when leaving'], ['action.arm', 'поставить на охрану', 'arm the home'],
 ];
 
-export const rows = [...baseRows, ...accessRows];
+export const rows = [...baseRows, ...accessRows, ...shellRows];

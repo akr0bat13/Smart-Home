@@ -30,19 +30,25 @@ const needs: Record<string, string[]> = {
   '/security': ['cameras.view', 'security.view', 'sensors.view'], '/automations': ['automations.view'],
 };
 
-const main = [
+const side = [
   { to: '/', label: 'nav.home', Icon: HomeIcon, end: true },
   { to: '/rooms', label: 'nav.rooms', Icon: LayoutGrid },
   { to: '/climate', label: 'nav.climate', Icon: Snowflake },
   { to: '/energy', label: 'nav.energy', Icon: Zap },
-];
-const extra = [
   { to: '/garden', label: 'nav.garden', Icon: Droplets },
   { to: '/appliances', label: 'nav.appliances', Icon: WashingMachine },
   { to: '/security', label: 'nav.security', Icon: ShieldCheck },
   { to: '/automations', label: 'nav.automations', Icon: Bot },
   { to: '/settings', label: 'nav.settings', Icon: SettingsIcon },
 ];
+/** Phone: five tabs. Everything else lives under "More", which stays active inside its sub-sections. */
+const tabs = [
+  { to: '/', label: 'nav.homeTab', Icon: HomeIcon, end: true },
+  { to: '/rooms', label: 'nav.rooms', Icon: LayoutGrid },
+  { to: '/garden', label: 'nav.garden', Icon: Droplets },
+  { to: '/automations', label: 'nav.rules', Icon: Zap },
+];
+const MORE_PATHS = ['/more', '/climate', '/energy', '/appliances', '/security', '/settings'];
 type Item = { to: string; label: string; Icon: typeof HomeIcon; end?: boolean };
 
 const NavItem = ({ to, label, Icon, end }: Item) => {
@@ -63,13 +69,15 @@ export function App() {
   const perms = new Set(snapshot?.access.permissions ?? []);
   const allowed = (i: Item) => !needs[i.to] || needs[i.to]!.some((p) => perms.has(p));
   const nav = (items: Item[]) => items.filter(allowed).map((i) => <NavItem key={i.to} {...i} />);
+  const { pathname } = useLocation();
+  const moreActive = MORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const guard = (path: string, title: string, el: ReactElement) => (!snapshot || allowed({ to: path, label: '', Icon: HomeIcon }) ? el : <NoAccess title={t(title)} />);
 
   return (
     <div className="shell">
       <aside className="sidebar" aria-label={t('nav.main')}>
         <div className="brand"><span className="brand-mark" />Smart Home</div>
-        <nav>{nav(main)}<hr />{nav(extra)}</nav>
+        <nav>{nav(side)}</nav>
         <div className="sidebar-user">{user ? <NavLink to="/settings/profile">{user.name} · {t(`role.${user.role}`)}</NavLink> : <NavLink to="/login">{t('auth.signIn')}</NavLink>}</div>
       </aside>
       <div className="content">
@@ -79,7 +87,7 @@ export function App() {
           )}
         </div>
         <main>
-          <PageBoundary key={useLocation().pathname}><Routes>
+          <PageBoundary key={pathname}><Routes>
             <Route path="/" element={<Home />} />
             <Route path="/rooms" element={<Rooms />} />
             <Route path="/rooms/:id" element={<RoomDetail />} />
@@ -107,8 +115,8 @@ export function App() {
         </main>
       </div>
       <nav className="tabbar" aria-label={t('nav.main')}>
-        {nav(main)}
-        <NavLink to="/more"><Ellipsis size={22} strokeWidth={1.6} /><span>{t('nav.more')}</span></NavLink>
+        {nav(tabs)}
+        <NavLink to="/more" className={moreActive ? 'active' : ''}><Ellipsis size={22} strokeWidth={1.6} /><span>{t('nav.more')}</span></NavLink>
       </nav>
     </div>
   );

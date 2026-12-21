@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, type ReactNode } from 'react';
 import { useT } from '../i18n';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
@@ -127,4 +127,31 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
   render() {
     return this.state.failed ? <div className="card" role="alert"><p>Ошибка отображения страницы. Обновите страницу. / Page failed to render. Reload.</p></div> : this.props.children;
   }
+}
+
+export const SectionHeader = ({ title, action }: { title: string; action?: ReactNode }) => (
+  <div className="section-head"><h2>{title}</h2>{action}</div>
+);
+
+export const EmptyState = ({ text, action }: { text: string; action?: ReactNode }) => (
+  <div className="empty"><p className="muted">{text}</p>{action}</div>
+);
+
+/** One sheet for every "details / confirm" interaction: bottom on phones, centred on wide screens. Esc and the backdrop close it. */
+export function BottomSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { t } = useT();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [onClose]);
+  return (
+    <div className="sheet-wrap">
+      <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} onClick={onClose} />
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-head"><h2>{title}</h2><button type="button" className="icon-btn" aria-label={t('sheet.close')} onClick={onClose}>×</button></div>
+        {children}
+      </div>
+    </div>
+  );
 }
