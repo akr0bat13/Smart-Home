@@ -11,6 +11,7 @@ import { useT } from '../shared/i18n';
 import { fmtStamp, hoursMin, plural } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, EmptyState, Pill } from '../shared/ui';
+import { WaterSheet } from '../widgets/WaterSheet';
 
 const SECTION: Partial<Record<Device['deviceType'], string>> = {
   ac: '/climate', camera: '/security', door_sensor: '/security', irrigation: '/garden', fridge: '/appliances', washer: '/appliances',
@@ -26,6 +27,7 @@ export function Rooms() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [ty, setTy] = useState('');
+  const [water, setWater] = useState(false);
   const [favs, setFavs] = useFavorites();
   const s = snapshot;
   const nameOf = (d: Device) => `${t(d.name)} ${t(`dtype.${d.deviceType}`)}`.toLowerCase();
@@ -120,9 +122,11 @@ export function Rooms() {
           </dl>
           {opened.stateAccuracy !== 'confirmed' && <Pill tone="warn">{t(opened.stateAccuracy === 'assumed' ? 'rooms.assumed' : 'st.unknown')}</Pill>}
           {unavailable(opened) && <Pill tone="warn">{t('rooms.stale')}</Pill>}
+          {opened.deviceType === 'irrigation' && <button type="button" className="btn btn-primary" onClick={() => setWater(true)}>{t('home.water')}</button>}
           {SECTION[opened.deviceType] && <Link className="btn" to={SECTION[opened.deviceType]!}>{t('rooms.openSection')}</Link>}
         </BottomSheet>
       )}
+      {water && opened && <WaterSheet device={opened} onClose={() => setWater(false)} />}
     </div>
   );
 

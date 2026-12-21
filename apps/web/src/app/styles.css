@@ -378,3 +378,25 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .sheet.side { align-content: start; }
 .search input, .search input:focus-visible { border: 0; outline: 0; box-shadow: none; border-radius: 0; }
 .search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Garden */
+.garden { display: grid; gap: 12px; align-items: start; }
+.g-head h1 { margin: 0; } .g-head .status-line { margin: 4px 0 0; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; } .dot-good { background: #3a9b5d; } .dot-warn { background: #d98a1f; }
+.g-control, .g-weather { padding: 16px; display: grid; gap: 12px; }
+.g-top { display: flex; gap: 14px; align-items: flex-start; }
+.g-icon { width: 64px; height: 64px; border-radius: 18px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.g-title { display: grid; flex: 1; min-width: 0; } .g-state { font-size: 28px; line-height: 1.15; }
+.g-battery { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.g-action { display: flex; justify-content: space-between; align-items: center; }
+.g-weather h2 { margin: 0; font-size: 18px; } .g-line { margin: 0; font-size: 18px; font-weight: 600; } .small { font-size: 13px; margin: 0; }
+.row-link { display: flex; align-items: center; gap: 12px; padding: 14px 16px; width: 100%; text-align: left; min-height: var(--tap); }
+.g-next { display: grid; gap: 8px; } .g-next .next { padding: 14px 16px; }
+.g-next .g-more { display: none; }
+.g-more-sections { display: grid; gap: 12px; }
+.g-more-sections details { padding: 12px 16px; }
+@media (min-width: 1024px) {
+  .garden { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .g-head, .g-hist, .g-more-sections { grid-column: 1 / -1; }
+  .g-control { grid-column: 1; grid-row: 2; } .g-water { grid-column: 1; grid-row: 3; } .g-weather { grid-column: 2; grid-row: 2; } .g-next { grid-column: 2; grid-row: 3; }
+  .g-next .g-more { display: flex; }
+}

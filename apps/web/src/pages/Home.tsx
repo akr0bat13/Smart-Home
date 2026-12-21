@@ -1,3 +1,4 @@
+import { WaterSheet } from '../widgets/WaterSheet';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -80,40 +81,6 @@ function FavoritesSheet({ devices, onClose }: { devices: Device[]; onClose: () =
           </li>))}
       </ul>
       <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>{t('fav.done')}</button>
-    </BottomSheet>
-  );
-}
-
-/** Manual watering: pick a duration, see the valve, confirm. A tap on the card never starts the valve. */
-function WaterSheet({ device, onClose }: { device: Device; onClose: () => void }) {
-  const { t } = useT();
-  const { snapshot } = useHome();
-  const maxMin = snapshot?.irrigationMaxMin ?? 60;
-  const presets = [2, 5, 10, 15, 30, 60].filter((m) => m <= maxMin);
-  const [mins, setMins] = useState(presets.includes(10) ? 10 : presets[0] ?? 1);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const open = stateOf<IrrigationState>(device).zones.some((z) => z.open === true);
-  const known = stateOf<IrrigationState>(device).zones.every((z) => z.open !== null && z.open !== undefined);
-  const canStart = (snapshot?.access.permissions ?? []).includes('irrigation.start') && (snapshot?.liveCommands ?? []).includes('irrigation.start');
-  const online = isConnected(device) && !device.stale;
-  const blocked = !canStart ? t('water.noStart') : !online || !known ? t('water.offline') : null;
-  const start = async () => {
-    setBusy(true); setMsg(null);
-    try { await api.liveCommand(device.id, { type: 'irrigation_start', minutes: mins }); setMsg(t('water.sent')); } catch { setMsg(t('water.fail')); } finally { setBusy(false); }
-  };
-  return (
-    <BottomSheet title={t('water.title')} onClose={onClose}>
-      <p className="muted">{t('water.valve')}: {!known ? t('home.unknown') : open ? t('home.valveOpen') : t('home.valveClosed')}</p>
-      <div role="group" aria-label={t('water.duration')} className="seg-wrap">
-        {presets.map((m) => <button key={m} type="button" className={`chip ${m === mins ? 'is-on' : ''}`} aria-pressed={m === mins} onClick={() => setMins(m)}>{m} {t('unit.min')}</button>)}
-      </div>
-      {(blocked || open) && <p className="note">{blocked ?? t('home.waterRunning')}</p>}
-      {msg && <p className="field-hint" role="status">{msg}</p>}
-      <div className="sheet-actions">
-        <button type="button" className="btn btn-quiet btn-lg" onClick={onClose}>{t('water.cancel')}</button>
-        <button type="button" className="btn btn-primary btn-lg" disabled={!!blocked || open || busy} onClick={() => void start()}>{t('water.confirm')} · {mins} {t('unit.min')}</button>
-      </div>
     </BottomSheet>
   );
 }
