@@ -226,3 +226,17 @@ describe('demo and live separation', () => {
     expect((await call(owner, 'POST', '/api/mode', { mode: 'live' })).statusCode).toBe(403);
   });
 });
+
+describe('own access limits', () => {
+  it('shows a member only their own expiry and device counts; anonymous gets 401', async () => {
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    const g = await addUser('guest', { accessExpiresAt: soon, roomIds: ['living'] });
+    const me = (await call(g.cookie, 'GET', '/api/me/access')).json();
+    expect(me.expiresAt).toBe(soon);
+    expect(me.rooms).toEqual({ limited: true, count: 1 });
+    expect(me.devices).toEqual({ allowed: 0, denied: 0 });
+    expect(JSON.stringify(me)).not.toMatch(/light|ac-|cam-/); // no device ids or names
+    expect((await call(owner, 'GET', '/api/me/access')).json()).toMatchObject({ expiresAt: null, rooms: { limited: false } });
+    expect((await call(undefined, 'GET', '/api/me/access')).statusCode).toBe(401);
+  });
+});

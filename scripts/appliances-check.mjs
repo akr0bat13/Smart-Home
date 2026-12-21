@@ -11,7 +11,7 @@ async function open(ctxOpts, s, path = '/appliances') {
   const errors = [], posts = [];
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
-  p.on('request', (r) => r.method() !== 'GET' && posts.push({ url: r.url(), body: r.postData() }));
+  p.on('request', (r) => r.method() !== 'GET' && !/\/api\/me\/settings/.test(r.url()) && posts.push({ url: r.url(), body: r.postData() }));
   await p.route('**/api/live/devices/*/commands', (r) => r.fulfill(s.failMode && /fridge_mode/.test(r.request().postData() ?? '') ? { status: 500, json: { error: 'x' } } : { json: { status: 'confirmed' } }));
   await p.route('**/api/snapshot', async (route) => {
     const j = await (await route.fetch()).json();

@@ -6,7 +6,7 @@ import { getPrefs, setPrefs, subscribePrefs } from '../lib/prefs';
 
 export function useSession() {
   const q = useQuery({ queryKey: ['session'], queryFn: api.session, staleTime: 30_000, retry: 0 });
-  return { session: q.data, user: q.data?.user ?? null, loading: q.isLoading };
+  return { session: q.data, user: q.data?.user ?? null, loading: q.isLoading, failed: q.isError && !q.data, retry: () => void q.refetch() };
 }
 
 /** After sign-in: pull saved settings from the server once, then push local changes back (debounced). */

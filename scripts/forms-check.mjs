@@ -1,6 +1,6 @@
 // UI / forms check: every real field on the main forms must share one look (height, radius, border, background, text colour) in both themes,
 // segmented selected states must be accent-filled, and a fixture of every control state is screenshotted. Mock data only.
-import { base, browser, check, M, problems, shot } from './mock-live.mjs';
+import { mockSettings, base, browser, check, M, problems, shot } from './mock-live.mjs';
 
 const now = new Date().toISOString();
 const dev = (id, room) => ({ id, name: id, manufacturer: 'X', model: 'Y', deviceType: 'light', roomId: room, integrationId: 'homeassistant', plannedIntegrationId: 'xiaomi', connectionType: 'cloud', capabilities: [], isDemo: false, availability: 'online', stateAccuracy: 'confirmed', lastSeen: now, syncedAt: now, stale: false, state: {} });
@@ -8,6 +8,7 @@ const PERMS = ['users.view', 'users.manage', 'irrigation.weather.view', 'irrigat
 async function open(ctxOpts, path, signedIn = true) {
   await new Promise((x) => setTimeout(x, 3500));
   const ctx = await browser.newContext({ deviceScaleFactor: 1, locale: 'ru-RU', ...ctxOpts });
+  if (!signedIn) await ctx.clearCookies(); // the login screen is only shown to an anonymous caller
   const p = await ctx.newPage();
   const errors = [];
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
@@ -18,7 +19,7 @@ async function open(ctxOpts, path, signedIn = true) {
       let j; try { j = await r.json(); } catch { return; } j.appMode = 'live'; j.access.permissions = PERMS; j.devices = [dev('lamp', j.rooms[0]?.id ?? 'living')]; rt.fulfill({ json: j });
     });
     await p.route('**/api/auth/session', (r) => r.fulfill({ json: { authenticated: true, user: { id: 'me', name: 'Oleg', email: 'o@example.com', role: 'owner', homeId: 'h' } } }));
-    await p.route('**/api/me/settings', (r) => r.fulfill({ status: 401, json: {} }));
+    await mockSettings(p);
     await p.route('**/api/live/home-location', (r) => r.fulfill({ json: { location: { name: 'Дом', latitude: 7.9, longitude: 98.3, timezone: 'Asia/Bangkok', source: 'manual' } } }));
   }
   await p.goto(base + path, { waitUntil: 'networkidle' });

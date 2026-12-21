@@ -2,6 +2,7 @@
 // Usage: BASE_URL=http://localhost:3111 SHOTS=/path node scripts/browser-check.mjs
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { signIn } from './auth.mjs';
 
 const base = process.env.BASE_URL ?? 'http://localhost:3111';
 const shots = process.env.SHOTS;
@@ -13,7 +14,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 const problems = [];
 for (const theme of ['light', 'dark']) {
   for (const width of widths) {
-    const ctx = await browser.newContext({ viewport: { width, height: width < 768 ? 844 : 900 }, colorScheme: theme, deviceScaleFactor: width < 768 ? 2 : 1, locale: 'ru-RU' });
+    const ctx = await signIn(await browser.newContext({ viewport: { width, height: width < 768 ? 844 : 900 }, colorScheme: theme, deviceScaleFactor: width < 768 ? 2 : 1, locale: 'ru-RU' }));
     const page = await ctx.newPage();
     const errors = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -33,7 +34,7 @@ for (const theme of ['light', 'dark']) {
 }
 // Behaviour: the water sheet opens without sending a command; "More" stays active inside its sub-sections; no Demo/Live UI.
 {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await signIn(await browser.newContext({ viewport: { width: 390, height: 844 } }));
   const page = await ctx.newPage();
   const posts = [];
   page.on('request', (r) => r.method() === 'POST' && posts.push(r.url()));

@@ -27,32 +27,41 @@ beforeAll(async () => {
 afterAll(() => ctx.app.close());
 
 describe('demo isolation', () => {
-  it('visitors do not see each other\'s changes, and reset only affects their own', async () => {
-    const a = browser(), b = browser();
-    await a('GET', '/api/snapshot');
-    await b('GET', '/api/snapshot');
-    await a('POST', '/api/devices/light-bedroom/commands', { type: 'power', on: true });
-    expect(lightOn(await a('GET', '/api/snapshot'))).toBe(true);
-    expect(lightOn(await b('GET', '/api/snapshot'))).toBe(false);
-    await b('POST', '/api/demo/reset');
-    expect(lightOn(await a('GET', '/api/snapshot'))).toBe(true);
-  });
+  const signedIn = async () => { const s = browser(); await s('POST', '/api/auth/login', { email: 'owner@example.com', password: PW }); return s; };
 
-  it('a signed-in session has its own sandbox, separate from anonymous visitors and other sessions', async () => {
-    const anon = browser(), s1 = browser(), s2 = browser();
-    for (const s of [s1, s2]) await s('POST', '/api/auth/login', { email: 'owner@example.com', password: PW });
+  it('each session has its own sandbox, and reset only affects its own', async () => {
+    const s1 = await signedIn(), s2 = await signedIn();
     await s1('POST', '/api/devices/light-bedroom/commands', { type: 'power', on: true });
     expect(lightOn(await s1('GET', '/api/snapshot'))).toBe(true);
     expect(lightOn(await s2('GET', '/api/snapshot'))).toBe(false);
-    expect(lightOn(await anon('GET', '/api/snapshot'))).toBe(false);
+    await s2('POST', '/api/demo/reset');
+    expect(lightOn(await s1('GET', '/api/snapshot'))).toBe(true);
   });
 
-  it('demo cookie is not a login: no member or account data is reachable with it', async () => {
+  it('anonymous callers get 401 on every protected route and no demo cookie', async () => {
     const v = browser();
-    await v('GET', '/api/snapshot');
-    expect((await v('GET', '/api/members')).statusCode).toBe(401);
-    expect((await v('GET', '/api/me/settings')).statusCode).toBe(401);
-    expect((await v('POST', '/api/mode', { mode: 'live' })).statusCode).toBe(401);
+    const routes: ['GET' | 'POST' | 'PUT', string][] = [
+      ['GET', '/api/snapshot'], ['GET', '/api/stream'], ['GET', '/api/members'], ['GET', '/api/invitations'], ['GET', '/api/audit'],
+      ['GET', '/api/integrations'], ['GET', '/api/me/settings'], ['GET', '/api/live/weather'], ['GET', '/api/live/irrigation/history'],
+      ['GET', '/api/live/irrigation/consumption'], ['GET', '/api/live/capabilities'], ['GET', '/api/meta'], ['GET', '/api/admin/backup/last'],
+      ['POST', '/api/mode'], ['POST', '/api/devices/light-bedroom/commands'], ['POST', '/api/security/siren'], ['POST', '/api/notifications/read'],
+      ['PUT', '/api/me/settings'], ['GET', '/api/auth/sessions'],
+    ];
+    for (const [m, u] of routes) {
+      const r = await v(m, u, m === 'GET' ? undefined : {});
+      expect(r.statusCode, `${m} ${u}`).toBe(401);
+      expect(r.cookies.length, `${m} ${u} sets a cookie`).toBe(0);
+    }
+    expect((await v('GET', '/api/health')).json()).toEqual({ status: 'ok' });
+    expect((await (await signedIn()) ('GET', '/api/snapshot')).headers['cache-control']).toBe('no-store');
+    expect((await v('GET', '/api/auth/session')).json()).toEqual({ authenticated: false, user: null });
+  });
+
+  it('a logged-out cookie is closed again', async () => {
+    const s = await signedIn();
+    expect((await s('GET', '/api/snapshot')).statusCode).toBe(200);
+    await s('POST', '/api/auth/logout');
+    expect((await s('GET', '/api/snapshot')).statusCode).toBe(401);
   });
 
   it('sandbox registry is bounded and forgets idle homes', () => {

@@ -1,6 +1,6 @@
 // Profiles & Permissions on mock data: session, snapshot and account endpoints are patched in the browser.
 // Every non-GET request is recorded; only explicit save / revoke / create / end steps may produce one.
-import { base, browser, check, D, M, problems, shot } from './mock-live.mjs';
+import { mockSettings, base, browser, check, D, M, problems, shot } from './mock-live.mjs';
 
 const now = new Date().toISOString();
 const mem = (id, name, role, o = {}) => ({ id, name, email: `${id}@example.com`, role, status: 'active', lastLoginAt: now, roomIds: null, grants: [], denies: [], deviceAllow: [], deviceDeny: [], accessExpiresAt: null, ...o });
@@ -24,7 +24,7 @@ async function open(ctxOpts, s, path = '/settings/profile') {
   const errors = [], writes = [], bodies = [];
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
-  p.on('request', (r) => { if (r.method() !== 'GET') { writes.push(`${r.method()} ${new URL(r.url()).pathname}`); bodies.push(r.postData()); } });
+  p.on('request', (r) => { if (r.method() !== 'GET' && !/\/api\/me\/settings/.test(r.url())) { writes.push(`${r.method()} ${new URL(r.url()).pathname}`); bodies.push(r.postData()); } });
   const route = (url, fn) => p.route(url, (r) => fn(r.request(), r));
   await p.route('**/api/snapshot', async (rt) => {
     let r = await rt.fetch();
@@ -32,7 +32,7 @@ async function open(ctxOpts, s, path = '/settings/profile') {
     let j; try { j = await r.json(); } catch { return; } j.appMode = 'live'; j.access.permissions = s.perms ?? ROLE_PERMS[s.role]; rt.fulfill({ json: j });
   });
   await route('**/api/auth/session', (_, r) => r.fulfill({ json: { authenticated: true, user: { id: 'me', name: 'Oleg', email: 'oleg@example.com', role: s.role, homeId: 'h' } } }));
-  await route('**/api/me/settings', (_, r) => r.fulfill({ status: 401, json: {} }));
+  await mockSettings(p);
   await route('**/api/members', (_, r) => (s.role === 'family' || s.role === 'viewer' || s.role === 'guest' ? r.fulfill({ status: 403, json: { error: 'forbidden' } }) : r.fulfill({ json: MEMBERS })));
   await route('**/api/members/*', (q, r) => (q.method() === 'PATCH' ? r.fulfill({ status: s.patch, json: { ok: true } }) : r.fulfill({ json: { ok: true } })));
   await route('**/api/members/*/reset-link', (_, r) => r.fulfill({ json: { token: 'RESETTOKEN', expiresInMinutes: 60 } }));

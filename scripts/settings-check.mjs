@@ -1,6 +1,6 @@
 // Settings on mock data: snapshot, session and admin endpoints are patched in the browser; nothing reaches a device or a vendor.
 // Every non-GET request is recorded; only the explicit save/disconnect steps may produce one.
-import { base, browser, check, D, M, problems, shot } from './mock-live.mjs';
+import { mockSettings, base, browser, check, D, M, problems, shot } from './mock-live.mjs';
 
 const now = new Date().toISOString();
 const dev = (id, name, planned, type, room, o = {}) => ({ id, name, manufacturer: 'X', model: 'Y', deviceType: type, roomId: room, integrationId: 'homeassistant', plannedIntegrationId: planned, connectionType: 'cloud', capabilities: [], isDemo: false, availability: 'online', stateAccuracy: 'confirmed', lastSeen: now, syncedAt: now, stale: false, state: {}, ...o });
@@ -15,7 +15,7 @@ async function open(ctxOpts, s, path = '/settings') {
   const errors = [], writes = [];
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
-  p.on('request', (r) => r.method() !== 'GET' && writes.push(`${r.method()} ${new URL(r.url()).pathname}`));
+  p.on('request', (r) => r.method() !== 'GET' && !/\/api\/me\/settings/.test(r.url()) && writes.push(`${r.method()} ${new URL(r.url()).pathname}`));
   const json = (url, body, status = 200) => p.route(url, (r) => (r.request().method() === 'GET' ? r.fulfill({ status, json: body }) : r.fulfill({ status: 200, json: body })));
   await p.route('**/api/snapshot', async (route) => {
     let r = await route.fetch();
@@ -28,7 +28,7 @@ async function open(ctxOpts, s, path = '/settings') {
     route.fulfill({ json: j });
   });
   await json('**/api/auth/session', { authenticated: true, user: { id: 'u', name: 'Олег', email: 'o@x', role: s.role, homeId: 'h' } });
-  await p.route('**/api/settings', (r) => r.fulfill({ status: 401, json: {} }));
+  await mockSettings(p);
   await json('**/api/integrations', { encryptionReady: true, items: s.conns });
   await json('**/api/live/home-location', { location: { name: 'Дом', latitude: 7.9, longitude: 98.3, timezone: 'Asia/Bangkok', source: 'manual' } });
   await p.route('**/api/live/home-location', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: s.putStatus, json: s.putStatus === 200 ? { location: {} } : { error: 'x' } }) : r.fulfill({ json: { location: { name: 'Дом', latitude: 7.9, longitude: 98.3, timezone: 'Asia/Bangkok', source: 'manual' } } }));
@@ -58,6 +58,7 @@ const noScroll = async (p, w) => check(await p.evaluate(() => document.documentE
   check(await p.evaluate(() => document.querySelector('meta[name=theme-color]').getAttribute('content')) === '#141618', 'theme-color follows');
   await p.keyboard.press('Escape'); await shot(p, 'settings-mobile-dark');
   check(/Тёмная/.test(await p.locator('[data-testid=row-theme]').innerText()), 'row shows current value');
+  await p.waitForTimeout(1200); // settings are pushed to the server after an 800 ms debounce, then a reload reads them back
   await p.reload({ waitUntil: 'networkidle' }); check(await p.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'dark persists after reload');
   await p.click('[data-testid=row-theme]'); await p.locator('.sheet [role=radio]').filter({ hasText: 'Системная' }).click();
   check(await p.evaluate(() => localStorage.getItem('sh.theme')) === 'system', 'system stored'); await p.keyboard.press('Escape');

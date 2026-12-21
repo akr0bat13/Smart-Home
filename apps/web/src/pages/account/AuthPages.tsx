@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
+import { clearPrivateCache } from '../../shared/api/home';
 
 function AuthShell({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -38,12 +39,14 @@ export function Login() {
   const { t } = useT();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const f = useForm(async () => {
     await api.login(email, password);
+    clearPrivateCache(); qc.clear(); // nothing of a previous user survives a sign-in
     await qc.invalidateQueries();
-    nav('/');
+    nav(from ?? '/', { replace: true });
   });
   return (
     <AuthShell title={t('auth.login')} hint={t('auth.loginHint')}>

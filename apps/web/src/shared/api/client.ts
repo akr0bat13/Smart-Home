@@ -13,6 +13,9 @@ export interface AuditRow { id: number; at: string; user_name: string | null; ac
 export interface SessionRow { id: string; userAgent: string | null; createdAt: string; lastSeenAt: string; current?: boolean }
 
 
+/** Set by the app: called when a protected request answers 401 (session expired or revoked). */
+export const authEvents = { onExpired: () => {} };
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string) { super(code); }
 }
@@ -27,11 +30,13 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   const text = await res.text();
   let data: unknown = {};
   if (text) { try { data = JSON.parse(text); } catch { if (res.ok) throw new ApiError(res.status, 'bad_response'); } }
+  if (res.status === 401 && !path.startsWith('/auth/')) authEvents.onExpired();
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
   return data as T;
 }
 
 export const api = {
+  myAccess: () => request<{ expiresAt: string | null; rooms: { limited: boolean; count: number }; devices: { allowed: number; denied: number } }>('/me/access'),
   snapshot: () => request<Snapshot>('/snapshot'),
   command: (id: string, cmd: Command) => request<Snapshot>(`/devices/${id}/commands`, 'POST', cmd),
   moveDevice: (id: string, roomId: string) => request<Snapshot>(`/devices/${id}`, 'PATCH', { roomId }),
@@ -76,7 +81,7 @@ export const api = {
   deleteSchedule: (id: string) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'DELETE'),
   saveAutomationSettings: (b: AutoSettings) => request<AutoSettings>('/live/irrigation/automation-settings', 'PUT', b),
   irrigationHistory: () => request<{ runs: { started_at: string | null; ended_at: string; duration_sec: number | null; liters: number | null; liters_quality?: string; observation?: string; source: string }[]; days: { day: string; runs: number; liters: number; measured: number; seconds: number }[]; since: string | null }>('/live/irrigation/history'),
-  liveWeather: () => request<{ available: boolean; reason?: 'no_location' | 'unavailable'; location?: HomeLocation; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string };
+  liveWeather: () => request<{ available: boolean; reason?: 'no_location' | 'unavailable'; location?: HomeLocation; updatedAt?: string; forecastAt?: string | null; current?: { condition: string; temperature: number | null; humidity: number | null; windSpeed: number | null; unit: string; windUnit: string; precipitation?: number | null; intervalSec?: number | null; observedAt?: string | null };
     hourly: { datetime: string; temperature?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[]; daily: { datetime: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; condition?: string }[] }>('/live/weather'),
   lastBackup: () => request<{ at: string | null }>('/admin/backup/last'),
   homeLocation: () => request<{ location: HomeLocation | null }>('/live/home-location'),
