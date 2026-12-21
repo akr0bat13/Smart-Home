@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, ShieldCheck, UserCircle, Users } from 'lucide-react';
 import { api } from '../../shared/api/client';
 import { useHome } from '../../shared/api/home';
 import { useSession } from '../../shared/api/session';
 import { useT } from '../../shared/i18n';
 import { Card, Toggle } from '../../shared/ui';
-import { SettingsGroup, SettingsRow, SettingsSubpage } from '../../shared/ui/settings';
+import { SettingsSubpage } from '../../shared/ui/settings';
 import { BackupCard } from '../../widgets/BackupCard';
 import { HomeLocation } from '../../widgets/HomeLocation';
 
@@ -17,23 +16,6 @@ export function HomeLocationPage() {
 export function BackupPage() {
   const { t } = useT();
   return <SettingsSubpage title={t('backup.title')}><BackupCard /></SettingsSubpage>;
-}
-
-/** Entry points of the existing member screens. The full redesign of profiles and permissions is the next stage. */
-export function AccessPage() {
-  const { t } = useT();
-  const { snapshot } = useHome();
-  const perms = new Set(snapshot?.access.permissions ?? []);
-  return (
-    <SettingsSubpage title={t('set.access')}>
-      <SettingsGroup title={t('set.members')}>
-        {perms.has('users.view') && <SettingsRow key="m" icon={Users} title={t('members.title')} to="/settings/members" />}
-        {perms.has('users.manage') && <SettingsRow key="i" icon={Mail} title={t('invitations.title')} to="/settings/invitations" />}
-        {perms.has('users.view') && <SettingsRow key="r" icon={ShieldCheck} title={t('roles.title')} to="/settings/roles" />}
-        <SettingsRow key="p" icon={UserCircle} title={t('profile.title')} to="/settings/profile" />
-      </SettingsGroup>
-    </SettingsSubpage>
-  );
 }
 
 /** Owner's per-group switches for real device commands. They only narrow what users with a permission may do; the emergency lock and the server allow-list stay outside the UI. */

@@ -11,12 +11,13 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
   return <section className="sgroup"><h2 className="sgroup-title">{title}</h2><div className="card sgroup-card">{rows}</div></section>;
 }
 
-interface RowProps { icon?: LucideIcon; title: string; sub?: string; value?: string; status?: ReactNode; to?: string; onClick?: () => void; disabled?: boolean; danger?: boolean; testId?: string }
+interface RowProps { lead?: ReactNode; icon?: LucideIcon; title: string; sub?: string; value?: string; status?: ReactNode; to?: string; onClick?: () => void; disabled?: boolean; danger?: boolean; testId?: string }
 
 /** The whole row is the target: a link, a button, or plain text when nothing happens on tap. */
-export function SettingsRow({ icon: Icon, title, sub, value, status, to, onClick, disabled, danger, testId }: RowProps) {
+export function SettingsRow({ lead, icon: Icon, title, sub, value, status, to, onClick, disabled, danger, testId }: RowProps) {
   const inner = (
     <>
+      {lead}
       {Icon && <span className="srow-icon"><Icon size={22} strokeWidth={1.6} aria-hidden /></span>}
       <span className="srow-text"><strong>{title}</strong>{status}{sub && <span className="muted">{sub}</span>}</span>
       {value && <span className="srow-value">{value}</span>}

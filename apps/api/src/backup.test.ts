@@ -38,6 +38,12 @@ it('backup route: live owner downloads, others are refused, damaged file is reje
   const inv = await call(owner, 'POST', '/api/invitations', { email: 'v@example.com', name: 'V', role: 'viewer' });
   await call(undefined, 'POST', '/api/auth/accept-invite', { token: inv.json().token, password: PW });
   const viewer = await login('v@example.com');
+  // an admin holds integrations.manage by default, yet the export stays owner-only on the server
+  const adminInv = await call(owner, 'POST', '/api/invitations', { email: 'a@example.com', name: 'A', role: 'admin' });
+  await call(undefined, 'POST', '/api/auth/accept-invite', { token: adminInv.json().token, password: PW });
+  const admin = await login('a@example.com');
+  expect((await call(admin, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' })).statusCode).toBe(403);
+  expect((await call(admin, 'GET', '/api/admin/backup/last')).statusCode).toBe(403);
 
   expect((await call(undefined, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' })).statusCode).toBe(401);
   expect((await call(viewer, 'POST', '/api/admin/backup', { passphrase: 'a long enough passphrase' })).statusCode).toBe(403);

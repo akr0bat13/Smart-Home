@@ -36,7 +36,7 @@ export function Settings() {
       <SettingsGroup title={t('set.home')}>
         {perms.has('integrations.view') && <SettingsRow key="int" icon={Plug} title={t('integrations.title')} to="/settings/integrations" testId="row-integrations" />}
         {live && perms.has('irrigation.weather.view') && <SettingsRow key="loc" icon={MapPin} title={t('loc.title')} sub={loc.data?.location?.timezone} to="/settings/home" testId="row-home" />}
-        {(perms.has('users.view') || perms.has('users.manage')) && <SettingsRow key="acc" icon={Users} title={t('set.access')} to="/settings/access" testId="row-access" />}
+        {(perms.has('users.view') || perms.has('users.manage')) && <SettingsRow key="acc" icon={Users} title={t('set.access')} to="/settings/members" testId="row-access" />}
       </SettingsGroup>
       <SettingsGroup title={t('set.admin')}>
         {owner && <SettingsRow key="bak" icon={Database} title={t('backup.title')} to="/settings/backup" testId="row-backup" />}
