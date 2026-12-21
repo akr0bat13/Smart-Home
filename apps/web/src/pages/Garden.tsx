@@ -132,22 +132,32 @@ function valveOf(device: Device) {
   return { open, leftMin: s.leftMin ?? null };
 }
 
-/** Forecast window honestly described: only the next few hourly points, and only what the forecast says. */
+/** Main weather card: what the model says now (temperature, state, recent precipitation), then the next hours. Always labelled as a model, never as a sensor at the house. */
 function RainNow() {
-  const { t } = useT();
+  const { t, lang } = useT();
   const q = useQuery({ queryKey: ['live-weather'], queryFn: api.liveWeather, refetchInterval: 600_000, staleTime: 300_000, retry: false });
   const w = q.data;
   const win = (w?.hourly ?? []).slice(0, 3);
-  const old = w?.forecastAt ? Date.now() - Date.parse(w.forecastAt) > 3 * 36e5 : false;
+  const age = w?.forecastAt ? Date.now() - Date.parse(w.forecastAt) : Infinity;
+  const old = age > 60 * 60_000; // the server refreshes every 15 min: an hour without news is a failure, show it
   const rain = win.some((h) => (h.precipitation_probability ?? 0) >= 50 || (h.precipitation ?? 0) > 0);
   const maxP = Math.max(0, ...win.map((h) => h.precipitation_probability ?? 0));
-  const line = q.isLoading ? '…' : !w?.available || win.length === 0 ? t(w?.reason === 'no_location' ? 'garden.weatherNoLocation' : 'garden.weatherNone') : old ? t('garden.forecastOld') : rain ? t('garden.rainExpected', { p: maxP }) : t('garden.noRain');
+  const c = w?.available ? w.current : undefined;
+  const hm = (iso: string) => new Date(iso).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+  const none = !w?.available || (!c && win.length === 0);
+  const prec = c?.precipitation;
   return (
-    <section className="card g-weather" aria-label={t('garden.forecast')}>
-      <h2>{t('garden.forecast')}</h2>
-      {win.length > 0 && !old && <p className="muted">{t('garden.nextHours', { n: win.length })}</p>}
-      <p className="g-line">{line}</p>
-      <p className="muted small">{t('garden.source')}</p>
+    <section className="card g-weather" aria-label={t('garden.weatherHome')}>
+      <h2>{t('garden.weatherHome')}</h2>
+      {q.isLoading ? <p className="g-line">…</p> : none ? <p className="g-line">{t(w?.reason === 'no_location' ? 'garden.weatherNoLocation' : 'garden.weatherNone')}</p> : (
+        <>
+          {c && <p className="g-now"><strong>{c.temperature != null ? `${Math.round(c.temperature)}${c.unit}` : '—'}</strong> · {WX.includes(c.condition) ? t(`wxl.${c.condition}`) : '—'}</p>}
+          {prec != null && <p className="muted">{t('garden.precipNow')}: {prec.toLocaleString(lang, { maximumFractionDigits: 1 })} {t('unit.mm')}{c?.intervalSec ? ` ${t('garden.perInterval', { n: Math.round(c.intervalSec / 60) })}` : ''}</p>}
+          {win.length > 0 && !old && <p className="g-line">{t('garden.next3')}: {rain ? t('garden.rainExpected', { p: maxP }) : t('garden.noRain')}</p>}
+          {old && <p className="note" role="status">{t('garden.forecastOld')}</p>}
+        </>
+      )}
+      <p className="muted small">Open-Meteo · {t('garden.modelShort')}{w?.forecastAt ? ` · ${t('live.updated')} ${hm(w.forecastAt)}` : ''}</p>
     </section>
   );
 }

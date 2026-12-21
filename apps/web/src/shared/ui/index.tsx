@@ -1,5 +1,7 @@
-import { Component, useEffect, type ReactNode } from 'react';
+import { Component, useEffect, useRef, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { useT } from '../i18n';
+import { pushBackLayer } from '../lib/back';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -137,20 +139,42 @@ export const EmptyState = ({ text, action }: { text: string; action?: ReactNode 
   <div className="empty"><p className="muted">{text}</p>{action}</div>
 );
 
-/** One sheet for every "details / confirm" interaction: bottom on phones, centred on wide screens. Esc and the backdrop close it. */
+/**
+ * One sheet for every "details / confirm" interaction: bottom on phones, side panel on wide screens.
+ * Sticky header with a 48 px close button (and drag-down on the header), scrolling body, Android Back and Esc close the top one.
+ */
 export function BottomSheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   const { t } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const drag = useRef<number | null>(null);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
     addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [onClose]);
+    const off = pushBackLayer(() => closeRef.current()); // registered once, so stacking order is the opening order
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    return () => { removeEventListener('keydown', key); off(); before?.focus?.({ preventScroll: true }); };
+  }, []);
+  // Dragging works on the header only, so scrolling the content or typing never closes the sheet.
+  const down = (e: React.PointerEvent) => { if (side || (e.target as HTMLElement).closest('button')) return; drag.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); };
+  const move = (e: React.PointerEvent) => { if (drag.current !== null && box.current) box.current.style.transform = `translateY(${Math.max(0, e.clientY - drag.current)}px)`; };
+  const up = (e: React.PointerEvent) => {
+    if (drag.current === null || !box.current) return;
+    const dy = e.clientY - drag.current; drag.current = null; box.current.style.transform = '';
+    if (dy > 90) closeRef.current();
+  };
   return (
     <div className="sheet-wrap">
-      <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} onClick={onClose} />
-      <div className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal={!side} aria-label={title}>
-        <div className="sheet-head"><h2>{title}</h2><button type="button" className="icon-btn" aria-label={t('sheet.close')} onClick={onClose}>×</button></div>
-        {children}
+      <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} tabIndex={-1} onClick={onClose} />
+      <div ref={box} className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal={!side} aria-label={title} tabIndex={-1}>
+        <div className="sheet-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          {!side && <span className="sheet-grip" aria-hidden />}
+          <h2>{title}</h2>
+          <button type="button" className="sheet-close" aria-label={t('sheet.close')} onClick={onClose}><X size={22} strokeWidth={2} aria-hidden /></button>
+        </div>
+        <div className="sheet-body">{children}</div>
       </div>
     </div>
   );

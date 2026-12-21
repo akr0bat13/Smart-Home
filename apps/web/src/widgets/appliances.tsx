@@ -9,7 +9,7 @@ import { useT } from '../shared/i18n';
 import { fmtStamp, hoursMin } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, NumberField, isValidInt } from '../shared/ui';
-import { WasherPanel } from './WasherPanel';
+import { WasherPanel, dryingLabel } from './WasherPanel';
 
 type Live = Record<string, unknown>;
 const num = (v: unknown) => (typeof v === 'number' ? v : null);
@@ -202,7 +202,7 @@ function WasherBody({ device }: { device: Device }) {
         {!device.isDemo && <><dt>{t('live.program')}</dt><dd>{val(s.program)}</dd>
           <dt>{t('live.temp')}</dt><dd>{val(s.temperature, ' °C')}</dd>
           <dt>{t('live.spin')}</dt><dd>{val(s.spin, ` ${t('live.rpm')}`)}</dd>
-          {s.dryLevel != null && <><dt>{t('washer.drying')}</dt><dd>{val(s.dryLevel)}</dd></>}
+          {s.dryLevel != null && <><dt>{t('washer.drying')}</dt><dd>{val(dryingLabel(t, String(s.dryLevel)))}</dd></>}
           <dt>{t('washer.door')}</dt><dd>{s.door == null ? t('st.unknown') : t(statusKey(s.door))}</dd></>}
         <dt>{t('live.fault')}</dt><dd>{faultText(t, w.fault)}</dd>
       </dl>

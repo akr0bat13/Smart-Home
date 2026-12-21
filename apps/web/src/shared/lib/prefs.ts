@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 
 export type Theme = 'light' | 'dark' | 'system';
 interface Prefs { theme: Theme; notify: boolean; favorites: string[] }
@@ -17,6 +18,8 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', dark ? '#141618' : '#f5f6f7')); // explicit choice beats the OS media query
   localStorage.setItem('sh.theme', theme); // read by theme-init.js before first paint
+  // Android bars: the app theme can differ from the phone's, so set the icon colour explicitly.
+  if (Capacitor.isNativePlatform()) void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => undefined);
 }
 
 export function setPrefs(patch: Partial<Prefs>) {

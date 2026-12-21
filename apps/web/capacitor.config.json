@@ -2,6 +2,16 @@
   "appId": "app.smarthome.home",
   "appName": "Smart Home",
   "webDir": "dist",
-  "server": { "url": "https://app-development-092f6850.up.railway.app", "cleartext": false },
-  "android": { "allowMixedContent": false }
+  "server": {
+    "url": "https://app-development-092f6850.up.railway.app",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
+  }
 }

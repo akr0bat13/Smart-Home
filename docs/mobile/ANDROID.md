@@ -14,3 +14,11 @@ Needs JDK 21, Android SDK platform 35+/build-tools, Node 24 for the Capacitor CL
 
 ## Change the server
 Edit `server.url` (for example when the Railway domain changes) and rebuild.
+
+## RC2: window insets, Back, authentication
+
+- **Insets.** `targetSdk` 37 draws the WebView edge-to-edge. Capacitor 9 `SystemBars` runs with `insetsHandling: "css"` (capacitor.config.json) and injects `--safe-area-inset-*`; the web app reads them through `--sat` / `--sab` (fallback `env(safe-area-inset-*)`) and pads once, in `.banners` (top) and `.tabbar` / `.sheet` (bottom). The status-bar icon colour follows the app theme (`SystemBars.setStyle`).
+- **Back.** One handler (`useAndroidBack`, `@capacitor/app` 9.0.2): top sheet/dialog, then history, then the logical parent route, then `App.exitApp()` at the root. Unsaved-changes confirmation is the normal route blocker. In a browser nothing is registered.
+- **Sign-in.** The API refuses every anonymous request except `/api/health` and `/api/auth/*`; the app shows only the login screen until `/api/auth/session` confirms a user, and drops its offline copy on logout, on a 401 and for a different user. A cold start without the server shows a retry screen, never cached data.
+- **Not verifiable without a device:** real WebView inset values, the system Back gesture, keyboard resize, autofill. Browser checks (`scripts/android-check.mjs`) emulate the injected variables and fire the same handler through the `sh:back` DOM event.
+- Build needs Node 24 for the Capacitor CLI: `npx -y node@24 ./node_modules/@capacitor/cli/bin/capacitor sync android` and `ANDROID_HOME=/home/user/android-sdk`.

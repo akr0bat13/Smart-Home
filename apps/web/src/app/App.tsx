@@ -1,6 +1,8 @@
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, Sun, WashingMachine, Zap, WifiOff } from 'lucide-react';
 import { Appliances } from '../pages/Appliances';
 import { Automations } from '../pages/Automations';
@@ -22,6 +24,7 @@ import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtTime } from '../shared/lib/format';
+import { handleBack } from '../shared/lib/back';
 import { NoAccess, PageBoundary } from '../shared/ui';
 
 /** A section shows in navigation only if the server sent at least one of its permissions. */
@@ -56,7 +59,7 @@ const NavItem = ({ to, label, Icon, end }: Item) => {
   return <NavLink to={to} end={end}><Icon size={22} strokeWidth={1.6} /><span>{t(label)}</span></NavLink>;
 };
 
-export function App() {
+function Shell() {
   const { t, lang } = useT();
   const { stale, savedAt, loading } = useHome();
   const { user } = useSession();
@@ -81,7 +84,7 @@ export function App() {
       <aside className="sidebar" aria-label={t('nav.main')}>
         <div className="brand"><span className="brand-mark" />Smart Home</div>
         <nav>{nav(side)}</nav>
-        <div className="sidebar-user">{user ? <NavLink to="/settings/profile">{user.name} · {t(`role.${user.role}`)}</NavLink> : <NavLink to="/login">{t('auth.signIn')}</NavLink>}</div>
+        <div className="sidebar-user">{user && <NavLink to="/settings/profile">{user.name} · {t(`role.${user.role}`)}</NavLink>}</div>
       </aside>
       <div className="content">
         <div className="banners">
@@ -118,8 +121,8 @@ export function App() {
             <Route path="/settings/backup" element={gate(user?.role === 'owner', 'backup.title', <BackupPage />)} />
             <Route path="/settings/commands" element={gate(user?.role === 'owner' && snapshot?.appMode === 'live', 'set.commands', <CommandsPage />)} />
             <Route path="/settings/activity" element={gate(perms.has('audit.view'), 'activity.title', <ActivityLog />)} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/setup" element={<Setup />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/setup" element={<Navigate to="/" replace />} />
             <Route path="/accept" element={<TokenPassword kind="accept" />} />
             <Route path="/reset" element={<TokenPassword kind="reset" />} />
             <Route path="/more" element={<More />} />
@@ -132,5 +135,43 @@ export function App() {
         <NavLink to="/more" className={moreActive ? 'active' : ''}><Ellipsis size={22} strokeWidth={1.6} /><span>{t('nav.more')}</span></NavLink>
       </nav>
     </div>
+  );
+}
+
+/** The single Android Back handler (official @capacitor/app); in a browser nothing is registered, so the normal Back button is untouched. */
+function useAndroidBack() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const cur = useRef({ navigate, pathname });
+  cur.current = { navigate, pathname };
+  useEffect(() => {
+    const run = () => handleBack({ back: () => cur.current.navigate(-1), replace: (to) => cur.current.navigate(to, { replace: true }) }, cur.current.pathname, (history.state as { idx?: number } | null)?.idx ?? 0);
+    // Also reachable as a DOM event so the browser checks can drive it without a phone.
+    const onEvent = (e: Event) => { (e as CustomEvent<{ result?: string }>).detail.result = run(); };
+    addEventListener('sh:back', onEvent);
+    const handle = Capacitor.isNativePlatform() ? CapApp.addListener('backButton', () => { if (run() === 'exit') void CapApp.exitApp(); }) : undefined;
+    return () => { removeEventListener('sh:back', onEvent); void handle?.then((h) => h.remove()); };
+  }, []);
+}
+
+const PUBLIC = ['/login', '/setup', '/accept', '/reset'];
+
+/** Nothing private renders (or is even requested) until the server confirms a session. */
+export function App() {
+  const { t } = useT();
+  const { user, loading, failed, retry } = useSession();
+  const { pathname } = useLocation();
+  useAndroidBack();
+  if (loading) return <div className="auth" role="status" aria-busy="true"><span className="brand-mark" aria-label={t('auth.checking')} /></div>;
+  if (failed) return <div className="auth"><div className="card auth-card"><span className="brand-mark" /><h1>{t('auth.unreachable')}</h1><p className="muted">{t('auth.unreachableHint')}</p><button type="button" className="btn" onClick={retry}>{t('auth.retry')}</button></div></div>;
+  if (user) return <Shell />;
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/setup" element={<Setup />} />
+      <Route path="/accept" element={<TokenPassword kind="accept" />} />
+      <Route path="/reset" element={<TokenPassword kind="reset" />} />
+      <Route path="*" element={<Navigate to="/login" replace state={PUBLIC.includes(pathname) ? undefined : { from: pathname }} />} />
+    </Routes>
   );
 }

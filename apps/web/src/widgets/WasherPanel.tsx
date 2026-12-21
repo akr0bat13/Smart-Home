@@ -13,6 +13,9 @@ type S = { statusRaw?: string | null; runStatus?: string | null; door?: string |
 const DELAYS = [60, 120, 180, 360];
 
 /** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
+/** Display label only (the command keeps the raw value). Only "none" for drying is known; every other value is shown as the device reports it. */
+export const dryingLabel = (t: (k: string) => string, v: string | null | undefined) => (v?.toLowerCase() === 'none' ? t('washer.dryNone') : v);
+
 export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: {
   d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string; bare?: boolean;
 }) {
@@ -29,7 +32,7 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: 
   const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null | undefined, current?: string | null, unit = '') => options && (
     <label className="field"><span className="muted">{label}</span>
       <select value={current ?? ''} disabled={!R.settings.ok} onChange={(e) => void send(d, { type: 'washer_set', param, value: e.target.value })}>
-        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
+        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{param === 'drying' ? dryingLabel(t, o) : o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
   const delayMin = can?.delayMin ?? 0;
   const delayShown = delayOn || delayMin > 0;
   const blockers = [R.settings, R.delay, R.start].map(why).filter((x): x is string => !!x);

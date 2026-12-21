@@ -4,7 +4,7 @@ import { Copy, Mail, Share2, ShieldCheck, UserPlus, Users, KeyRound, Laptop, Loc
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ALL_PERMISSIONS, PERMISSIONS, ROLES, ROLE_DEFAULTS, ROLE_RANK, effectivePermissions, isSensitive, type Permission, type Role } from '@smart-home/shared';
 import { type Member, type MemberInput, api } from '../../shared/api/client';
-import { useHome } from '../../shared/api/home';
+import { clearPrivateCache, useHome } from '../../shared/api/home';
 import { useSession } from '../../shared/api/session';
 import { useT } from '../../shared/i18n';
 import { fmtStamp } from '../../shared/lib/format';
@@ -67,7 +67,7 @@ export function Profile() {
       <SettingsGroup title={t('set.home')}>
         {(perms.has('users.view') || perms.has('users.manage')) && <SettingsRow key="m" icon={Users} title={t('set.access')} to="/settings/members" testId="row-members" />}
       </SettingsGroup>
-      <button type="button" className="btn btn-stop btn-lg block" onClick={async () => { await api.logout().catch(() => undefined); qc.clear(); nav('/'); }}>{t('auth.signOut')}</button>
+      <button type="button" className="btn btn-stop btn-lg block" onClick={async () => { await api.logout().catch(() => undefined); clearPrivateCache(); qc.clear(); qc.setQueryData(['session'], { authenticated: false, user: null }); nav('/login', { replace: true }); }}>{t('auth.signOut')}</button>
     </SettingsSubpage>
   );
 }
@@ -75,9 +75,10 @@ export function Profile() {
 const LEVEL_KEY = { none: 'acc.lvl.none', view: 'acc.lvl.view', control: 'acc.lvl.control' } as const;
 /** Read-only view of what the server granted this session. Rooms are those the server returned, nothing is inferred from the role name. */
 export function MyRights() {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { user } = useSession();
   const { snapshot } = useHome();
+  const lim = useQuery({ queryKey: ['my-access'], queryFn: api.myAccess, retry: 0 });
   if (!user || !snapshot) return <NoAccess title={t('acc.myRights')} />;
   const perms = new Set(snapshot.access.permissions);
   const admin = ALL_PERMISSIONS.filter((p) => ['admin', 'home'].includes(PERMISSIONS[p].group) && perms.has(p));
@@ -90,6 +91,12 @@ export function MyRights() {
       <SettingsGroup title={t('members.rooms')}>
         {snapshot.rooms.length === 0 ? <p key="e" className="muted">{t('acc.noRooms')}</p> : snapshot.rooms.map((r) => <SettingsRow key={r.id} title={t(r.name)} />)}
       </SettingsGroup>
+      {lim.data && (
+        <SettingsGroup title={t('acc.limits')}>
+          <SettingsRow title={t('acc.expiry')} value={lim.data.expiresAt ? fmtStamp(lim.data.expiresAt, lang, new Date().toISOString()) : t('acc.noExpiry')} />
+          <SettingsRow title={t('acc.deviceLimits')} value={lim.data.devices.allowed + lim.data.devices.denied === 0 ? t('acc.noDeviceLimits') : t('acc.deviceCounts', { a: lim.data.devices.allowed, d: lim.data.devices.denied })} />
+        </SettingsGroup>
+      )}
       <Card title={t('acc.adminFns')}>{admin.length === 0 ? <p className="muted">{t('acc.none')}</p> : <ul className="plain-list">{admin.map((p) => <li key={p}>{t(`perm.${p}`)}{isSensitive(p) && <Lock size={13} aria-hidden />}</li>)}</ul>}</Card>
       <p className="muted">{t('acc.rightsNote')}</p>
     </SettingsSubpage>

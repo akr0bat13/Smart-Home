@@ -8,7 +8,11 @@ export interface WeatherNow {
   /** Always "model": these are forecast-model values for the coordinates, not measurements taken at the house. */
   source?: 'open-meteo-model';
   location?: { name: string; latitude: number; longitude: number; timezone: string; source: string };
-  current?: { condition: string; temperature: unknown; humidity: unknown; windSpeed: unknown; unit: string; windUnit: string };
+  current?: {
+    condition: string; temperature: unknown; humidity: unknown; windSpeed: unknown; unit: string; windUnit: string;
+    /** Model precipitation (mm) summed over the preceding `intervalSec`; null when the provider did not say. Not a rain gauge. */
+    precipitation?: number | null; intervalSec?: number | null; observedAt?: string | null;
+  };
   /** From the current hour onward. */
   hourly: Hour[]; daily: unknown[];
   /** Completed hours of the last 72 h as the model now reports them. */
@@ -17,7 +21,7 @@ export interface WeatherNow {
 
 export type Location = { name: string; latitude: number; longitude: number; timezone: string; source: string };
 
-const TTL_MS = 15 * 60_000;      // one provider call per home per 15 min, whoever and however many screens ask
+const TTL_MS = 15 * 60_000;      // one provider call per home per 15 min, whoever and however many screens ask (Open-Meteo's own current data step is 15 min)
 const RETRY_MS = 2 * 60_000;     // after a failure, do not ask again sooner than this
 const HA_DEFAULT = { lat: 32.87336, lon: -117.22743 }; // the placeholder Home Assistant ships with: never a real house here
 
@@ -51,7 +55,7 @@ export function condition(code: number | null | undefined, day = true): string {
 type Series = (number | null)[];
 type Om = {
   hourly_units?: Record<string, string>; current_units?: Record<string, string>;
-  current?: { temperature_2m?: number; relative_humidity_2m?: number; wind_speed_10m?: number; weather_code?: number; is_day?: number };
+  current?: { time?: number; interval?: number; temperature_2m?: number; relative_humidity_2m?: number; wind_speed_10m?: number; weather_code?: number; is_day?: number; precipitation?: number };
   hourly?: { time: number[]; precipitation: Series; precipitation_probability: Series; temperature_2m: Series; weather_code: Series; is_day: Series };
   daily?: { time: number[]; weather_code: Series; temperature_2m_max: Series; temperature_2m_min: Series; precipitation_sum: Series; precipitation_probability_max: Series };
 };
@@ -61,7 +65,7 @@ export async function fetchModel(l: Pick<Location, 'latitude' | 'longitude' | 't
   const q = new URLSearchParams({
     latitude: String(l.latitude), longitude: String(l.longitude), timezone: l.timezone, timeformat: 'unixtime',
     temperature_unit: 'celsius', wind_speed_unit: 'kmh', precipitation_unit: 'mm',
-    current: 'temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day',
+    current: 'temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,precipitation',
     hourly: 'precipitation,precipitation_probability,temperature_2m,weather_code,is_day',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
     past_hours: '72', forecast_hours: '48', forecast_days: '5',
@@ -83,7 +87,10 @@ export async function fetchModel(l: Pick<Location, 'latitude' | 'longitude' | 't
   const d = o.daily;
   const c = o.current;
   return {
-    current: { condition: condition(c.weather_code, c.is_day !== 0), temperature: c.temperature_2m ?? null, humidity: c.relative_humidity_2m ?? null, windSpeed: c.wind_speed_10m ?? null, unit: '°C', windUnit: 'km/h' },
+    current: { condition: condition(c.weather_code, c.is_day !== 0), temperature: c.temperature_2m ?? null, humidity: c.relative_humidity_2m ?? null, windSpeed: c.wind_speed_10m ?? null, unit: '°C', windUnit: 'km/h',
+      // Only trusted with the unit we asked for and a known interval; otherwise shown as unknown, never guessed.
+      precipitation: o.current_units?.precipitation === 'mm' && typeof c.precipitation === 'number' ? c.precipitation : null,
+      intervalSec: typeof c.interval === 'number' ? c.interval : null, observedAt: typeof c.time === 'number' ? new Date(c.time * 1000).toISOString() : null },
     hourly: slots.filter((s) => !done(s)).slice(0, 48), past: slots.filter(done),
     daily: d ? d.time.map((t, i) => ({ datetime: new Date(t * 1000).toISOString(), temperature: d.temperature_2m_max[i], templow: d.temperature_2m_min[i], precipitation: d.precipitation_sum[i], precipitation_probability: d.precipitation_probability_max[i], condition: condition(d.weather_code[i]) })) : [],
   };
@@ -114,14 +121,15 @@ export function weatherSource(db: Db, deps: WeatherDeps = {}) {
     return l;
   };
 
-  return async (homeId: string): Promise<WeatherNow> => {
+  /** `maxAgeMs` lets a caller that needs fresher data (rain watch during a cycle) shorten the shared cache window; it never adds per-user requests. */
+  return async (homeId: string, maxAgeMs = TTL_MS): Promise<WeatherNow> => {
     const loc = await resolve(homeId);
     if (!loc) return { available: false, reason: 'no_location', hourly: [], daily: [] };
     const key = `${loc.latitude},${loc.longitude},${loc.timezone}`;
     let e = cache.get(homeId);
     if (!e || e.key !== key) { e = { key, at: 0, data: null, retryAt: 0, inflight: null }; cache.set(homeId, e); }
     const t = now();
-    if (!e.inflight && t - e.at > TTL_MS && t >= e.retryAt) {
+    if (!e.inflight && t - e.at > maxAgeMs && t >= e.retryAt) {
       const entry = e;
       entry.inflight = fetchModel(loc, doFetch, t)
         .then((data) => { entry.data = data; entry.at = t; })

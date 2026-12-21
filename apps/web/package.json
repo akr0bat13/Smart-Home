@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "9.0.2",
     "@capacitor/core": "^9.2.0",
     "@smart-home/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
