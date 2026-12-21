@@ -1,0 +1,214 @@
+import { expect, it } from 'vitest';
+import { LiveHub } from './hub.js';
+import { enabledCapabilities, liveCommandSchema, runLiveCommand } from './commands.js';
+
+const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
+const T = 'number.x_rd01j2_target_temperature_p_3_2';
+const base = [{ entity_id: 'sensor.x_rd01j2_temperature_p_3_1', state: '11', attributes: {}, last_updated: '2026-12-20T07:00:00Z' }, num(T, '5', 2, 8)];
+
+function setup(applies: boolean) {
+  const calls: unknown[] = [];
+  const client = { states: async () => base, callService: async (d: string, s: string, data: { value: number }) => { calls.push([d, s, data]); if (applies) hub.setEntities([base[0]!, num(T, String(data.value), 2, 8)]); } };
+  const hub = new LiveHub(client as never);
+  hub.setEntities(base);
+  return { hub, calls, device: hub.devices().find((d) => d.deviceType === 'fridge')! };
+}
+
+it('verified functions are on by default, others need the owner; an explicit off wins; the global lock overrides', async () => {
+  const rows: { capability: string; enabled: boolean }[] = [];
+  const db = { query: async () => rows } as never;
+  const d = await enabledCapabilities(db, 'h', false);
+  expect(d).toContain('irrigation.start');
+  expect(d).not.toContain('washer.start');
+  expect(d).not.toContain('irrigation.auto');
+  rows.push({ capability: 'irrigation.start', enabled: false }, { capability: 'washer.start', enabled: true }, { capability: 'bogus', enabled: true });
+  const e = await enabledCapabilities(db, 'h', false);
+  expect(e).not.toContain('irrigation.start');
+  expect(e).toContain('washer.start');
+  expect(await enabledCapabilities(db, 'h', true)).toEqual([]);
+});
+
+it('rejects commands outside the allowlist and the device limits, sends nothing', async () => {
+  const { hub, calls, device } = setup(true);
+  expect(liveCommandSchema.safeParse({ type: 'washer_start' }).success).toBe(false);
+  await expect(runLiveCommand(hub, device, { type: 'fridge_target', zone: 'fridge', value: 20 })).rejects.toThrow(/2\.\.8/);
+  await expect(runLiveCommand(hub, device, { type: 'fridge_target', zone: 'freezer', value: -18 })).rejects.toThrow(/not available/); // no freezer target in this fixture
+  expect(calls).toEqual([]);
+});
+
+it('confirms only when the device state changed, otherwise times out; one command at a time', async () => {
+  const ok = setup(true);
+  await expect(runLiveCommand(ok.hub, ok.device, { type: 'fridge_target', zone: 'fridge', value: 4 }, 800)).resolves.toBe('confirmed');
+  expect(ok.calls).toEqual([['number', 'set_value', { entity_id: T, value: 4 }]]);
+
+  const ignored = setup(false);
+  const first = runLiveCommand(ignored.hub, ignored.device, { type: 'fridge_target', zone: 'fridge', value: 4 }, 700);
+  await expect(runLiveCommand(ignored.hub, ignored.device, { type: 'fridge_target', zone: 'fridge', value: 3 }, 700)).rejects.toThrow(/already running/);
+  await expect(first).resolves.toBe('timeout');
+});
+
+it('irrigation: duration is capped, stop is confirmed only when Tuya and the valve both report closed', async () => {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const sent: unknown[] = [];
+  const dp: Record<string, unknown> = { switch_1: true, countdown_1: 12, countdown_left: 5 };
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const tuya = {
+    status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })),
+    send: async (c: { code: string; value: unknown }[]) => { sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1 === false) hub.setEntities([valve('closed')]); },
+  };
+  hub = new LiveHub({ states: async () => [valve('open')], callService: async () => undefined } as never, { tuya });
+  hub.setEntities([valve('open')]);
+  await hub.pollTuya();
+  const device = hub.devices().find((d) => d.deviceType === 'irrigation')!;
+  await expect(runLiveCommand(hub, device, { type: 'irrigation_duration', minutes: 999 })).rejects.toThrow(/1\.\./);
+  expect(sent).toEqual([]);
+  expect(await runLiveCommand(hub, device, { type: 'irrigation_stop' }, 4000)).toBe('confirmed');
+  expect(sent).toEqual([[{ code: 'switch_1', value: false }]]);
+  hub.stop();
+});
+
+function irrigationRig(engagesCountdown: boolean) {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const sent: { code: string; value: unknown }[][] = [];
+  const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const tuya = {
+    status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })),
+    send: async (c: { code: string; value: unknown }[]) => {
+      sent.push(c); for (const x of c) dp[x.code] = x.value;
+      if (dp.switch_1 === true && engagesCountdown) dp.countdown_left = dp.countdown_1;
+      hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]);
+    },
+  };
+  hub = new LiveHub({ states: async () => [valve('closed')], callService: async () => undefined } as never, { tuya });
+  hub.setEntities([valve('closed')]);
+  return { hub, sent, dp, device: () => hub.devices().find((d) => d.deviceType === 'irrigation')! };
+}
+
+it('irrigation start: writes duration then opens, confirmed only with the device countdown running', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).toBe('confirmed');
+  expect(r.sent).toEqual([[{ code: 'countdown_1', value: 2 }], [{ code: 'switch_1', value: true }]]); // duration first, confirmed, then open
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).rejects.toThrow(/closed|already/); // duplicate start refused
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 999 }, 4000)).rejects.toThrow(/1\.\./);
+  r.hub.stop();
+}, 15000);
+
+it('irrigation start: if the controller countdown does not start, the valve is closed again', async () => {
+  const r = irrigationRig(false);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 1500)).toBe('timeout');
+  expect(r.dp.switch_1).toBe(false);
+  r.hub.stop();
+}, 40000);
+
+it('records a cycle when the valve closes; source is smart_home only if we started it, otherwise unknown', async () => {
+  const dp: Record<string, unknown> = { switch_1: false, countdown_left: 0 };
+  const hub = new LiveHub(null, { tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })) } });
+  const ended: { source: string; liters: number | null; durationSec: number | null }[] = [];
+  hub.on('runEnd', (r) => ended.push(r));
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: true, countdown_left: 8 });
+  await hub.pollTuya();
+  expect(hub.run?.totalMin).toBe(8);
+  Object.assign(dp, { switch_1: false, countdown_left: 0, use_time_1: 480, one_current: 40000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 9000)); // two stable re-reads
+  expect(ended).toEqual([expect.objectContaining({ source: 'unknown', liters: 40, litersQuality: 'reported', durationSec: 480 })]);
+  hub.stop();
+}, 15000);
+
+it('water use: measured from the counter delta; a missing reading is unknown, never 0', async () => {
+  const dp: Record<string, unknown> = { switch_1: false, countdown_left: 0, water_total: 100000 };
+  const hub = new LiveHub(null, { tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })) } });
+  const ended: { liters: number | null; litersQuality: string }[] = [];
+  hub.on('runEnd', (r) => ended.push(r));
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: true, countdown_left: 5 });
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: false, countdown_left: 0, water_total: 140000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 9000));
+  expect(ended[0]).toMatchObject({ liters: 40, litersQuality: 'measured' });
+  // counter reset (end < start) and no device-reported value -> unknown
+  hub.restoreRun({ startedAt: null, waterStart: 500, totalMin: null });
+  Object.assign(dp, { switch_1: true });
+  await hub.pollTuya();
+  Object.assign(dp, { switch_1: false, water_total: 10000 });
+  await hub.pollTuya();
+  await new Promise((r) => setTimeout(r, 9000));
+  expect(ended[1]).toMatchObject({ liters: null, litersQuality: 'unknown' });
+  hub.stop();
+}, 30000);
+
+function washerRig(status: string, door: string) {
+  const e = (id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id: id, state, attributes, last_updated: '2026-12-20T07:00:00Z' });
+  const base = (st: string) => [
+    e('sensor.w_f35th_status_p_2_2', st), e('sensor.w_f35th_door_state_p_2_9', door), e('sensor.w_f35th_fault_p_2_4', 'No Faults'),
+    e('select.w_f35th_target_temperature_p_2_5', '40', { options: ['0', '30', '40', '60'] }),
+    e('number.w_f35th_reservation_left_time_p_2_17', '0', { min: 0, max: 2880 }),
+    e('button.w_f35th_start_wash_a_2_2', 'unknown'), e('button.w_f35th_stop_washing_a_2_1', 'unknown'),
+  ];
+  const calls: unknown[] = [];
+  // eslint-disable-next-line prefer-const -- referenced by the fake before it is built
+  let hub: LiveHub;
+  const client = { states: async () => base(status), callService: async (d: string, s: string, data: { entity_id: string; option?: string }) => {
+    calls.push([d, s, data.entity_id, data.option]);
+    if (s === 'press' && data.entity_id.includes('start')) hub.setEntities(base('Running'));
+    if (s === 'select_option') hub.setEntities([...base(status).filter((x) => x.entity_id !== data.entity_id), e(data.entity_id, data.option!, { options: ['0', '30', '40', '60'] })]);
+  } };
+  hub = new LiveHub(client as never);
+  hub.setEntities(base(status));
+  return { hub, calls, device: () => hub.devices().find((d) => d.deviceType === 'washer')! };
+}
+
+it('washer: start needs idle machine and closed door; settings only when idle; options must exist', async () => {
+  const open = washerRig('Standby', 'Open');
+  await expect(runLiveCommand(open.hub, open.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/door/);
+  await expect(runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '95' })).rejects.toThrow(/not available/);
+  expect(await runLiveCommand(open.hub, open.device(), { type: 'washer_set', param: 'temperature', value: '60' })).toBe('confirmed');
+  const run = washerRig('Running', 'Closed And Can Not Be Opened');
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_set', param: 'temperature', value: '30' })).rejects.toThrow(/running/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'start' })).rejects.toThrow(/running/);
+  await expect(runLiveCommand(run.hub, run.device(), { type: 'washer_action', action: 'pause' })).rejects.toThrow(/unsupported|not available/);
+  expect(open.calls.length + run.calls.length).toBe(1); // only the valid setting was sent
+  const ok = washerRig('Standby', 'Closed And Can Be Opened');
+  expect(await runLiveCommand(ok.hub, ok.device(), { type: 'washer_action', action: 'start' }, 3000)).toBe('confirmed');
+  await expect(runLiveCommand(ok.hub, ok.device(), { type: 'washer_delay', minutes: 5000 })).rejects.toThrow(/0\.\.2880/);
+}, 20000);
+
+it('cycles from any source are recorded from the valve: full when the opening was seen, partial when found open', async () => {
+  const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
+  const ended: { observation: string; startedAt: number | null; durationSec: number | null }[] = [];
+  const hub = new LiveHub(null);
+  hub.on('runEnd', (r) => ended.push(r));
+  hub.setEntities([valve('closed')]);
+  hub.setEntities([valve('open')]); // started by the Tuya app / schedule / HA: no command from us
+  expect(hub.run?.startedAt).not.toBeNull();
+  hub.setEntities([valve('closed')]);
+  await new Promise((r) => setTimeout(r, 13000));
+  expect(ended[0]).toMatchObject({ observation: 'full' });
+  expect(ended[0]!.durationSec).toBeGreaterThanOrEqual(0);
+
+  const found = new LiveHub(null);
+  found.on('runEnd', (r) => ended.push(r));
+  found.setEntities([valve('open')]); // already open when first seen
+  expect(found.run?.startedAt).toBeNull();
+  found.setEntities([valve('closed')]);
+  await new Promise((r) => setTimeout(r, 13000));
+  expect(ended[1]).toMatchObject({ observation: 'partial', startedAt: null, durationSec: null }); // our clock is never used as the duration
+  hub.stop(); found.stop();
+}, 40000);
+
+it('controller automation: weather mode, weather delay and smart irrigation are written and read back', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_weather_mode', enabled: true }, 4000)).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_weather_delay', value: '48h' }, 4000)).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_smart', enabled: true }, 4000)).toBe('confirmed');
+  expect(r.dp).toMatchObject({ weather_switch: true, weather_delay: '48h', switch_enabled: true });
+  r.hub.stop();
+}, 20000);

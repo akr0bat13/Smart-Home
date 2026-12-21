@@ -1,0 +1,9 @@
+default_config:
+
+# Railway terminates TLS in front of Home Assistant.
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 10.0.0.0/8
+    - 100.64.0.0/10
+    - fd12::/16

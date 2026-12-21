@@ -1,0 +1,111 @@
+import type { ReactElement } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Bot, Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, WashingMachine, Zap, WifiOff } from 'lucide-react';
+import { Appliances } from '../pages/Appliances';
+import { Automations } from '../pages/Automations';
+import { Climate } from '../pages/Climate';
+import { Energy } from '../pages/Energy';
+import { Garden } from '../pages/Garden';
+import { Home } from '../pages/Home';
+import { More } from '../pages/More';
+import { RoomDetail, Rooms } from '../pages/Rooms';
+import { Security } from '../pages/Security';
+import { Settings } from '../pages/Settings';
+import { Login, Setup, TokenPassword } from '../pages/account/AuthPages';
+import { Members } from '../pages/account/Members';
+import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/AccessPages';
+import { Integrations } from '../pages/account/Integrations';
+import { ActivityLog } from '../pages/account/ActivityLog';
+import { useSession, useSettingsSync } from '../shared/api/session';
+import { useHome, useLiveStream } from '../shared/api/home';
+import { useT } from '../shared/i18n';
+import { fmtTime } from '../shared/lib/format';
+import { NoAccess, PageBoundary } from '../shared/ui';
+
+/** A section shows in navigation only if the server sent at least one of its permissions. */
+const needs: Record<string, string[]> = {
+  '/climate': ['climate.view'], '/energy': ['energy.view'], '/garden': ['irrigation.view'], '/appliances': ['appliances.view'],
+  '/security': ['cameras.view', 'security.view', 'sensors.view'], '/automations': ['automations.view'],
+};
+
+const main = [
+  { to: '/', label: 'nav.home', Icon: HomeIcon, end: true },
+  { to: '/rooms', label: 'nav.rooms', Icon: LayoutGrid },
+  { to: '/climate', label: 'nav.climate', Icon: Snowflake },
+  { to: '/energy', label: 'nav.energy', Icon: Zap },
+];
+const extra = [
+  { to: '/garden', label: 'nav.garden', Icon: Droplets },
+  { to: '/appliances', label: 'nav.appliances', Icon: WashingMachine },
+  { to: '/security', label: 'nav.security', Icon: ShieldCheck },
+  { to: '/automations', label: 'nav.automations', Icon: Bot },
+  { to: '/settings', label: 'nav.settings', Icon: SettingsIcon },
+];
+type Item = { to: string; label: string; Icon: typeof HomeIcon; end?: boolean };
+
+const NavItem = ({ to, label, Icon, end }: Item) => {
+  const { t } = useT();
+  return <NavLink to={to} end={end}><Icon size={22} strokeWidth={1.6} /><span>{t(label)}</span></NavLink>;
+};
+
+export function App() {
+  const { t, lang } = useT();
+  const { stale, savedAt, loading } = useHome();
+  const { user } = useSession();
+  useSettingsSync();
+  useLiveStream();
+  const { snapshot } = useHome();
+  const perms = new Set(snapshot?.access.permissions ?? []);
+  const allowed = (i: Item) => !needs[i.to] || needs[i.to]!.some((p) => perms.has(p));
+  const nav = (items: Item[]) => items.filter(allowed).map((i) => <NavItem key={i.to} {...i} />);
+  const guard = (path: string, title: string, el: ReactElement) => (!snapshot || allowed({ to: path, label: '', Icon: HomeIcon }) ? el : <NoAccess title={t(title)} />);
+
+  return (
+    <div className="shell">
+      <aside className="sidebar" aria-label={t('nav.main')}>
+        <div className="brand"><span className="brand-mark" />Smart Home</div>
+        <nav>{nav(main)}<hr />{nav(extra)}</nav>
+        <div className="sidebar-user">{user ? <NavLink to="/settings/profile">{user.name} · {t(`role.${user.role}`)}</NavLink> : <NavLink to="/login">{t('auth.signIn')}</NavLink>}</div>
+      </aside>
+      <div className="content">
+        <div className="banners">
+          <div className="banner banner-demo" role="note">{t(snapshot?.appMode === 'live' ? 'banner.live' : 'banner.demo')}</div>
+          {stale && !loading && (
+            <div className="banner banner-stale" role="status"><WifiOff size={16} />{t('banner.stale', { time: fmtTime(new Date(savedAt).toISOString(), lang) })}</div>
+          )}
+        </div>
+        <main>
+          <PageBoundary key={useLocation().pathname}><Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/rooms" element={<Rooms />} />
+            <Route path="/rooms/:id" element={<RoomDetail />} />
+            <Route path="/climate" element={guard('/climate', 'nav.climate', <Climate />)} />
+            <Route path="/energy" element={guard('/energy', 'nav.energy', <Energy />)} />
+            <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />
+            <Route path="/appliances" element={guard('/appliances', 'nav.appliances', <Appliances />)} />
+            <Route path="/security" element={guard('/security', 'nav.security', <Security />)} />
+            <Route path="/automations" element={guard('/automations', 'nav.automations', <Automations />)} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/settings/profile" element={<Profile />} />
+            <Route path="/settings/members" element={<Members />} />
+            <Route path="/settings/roles" element={<RolesMatrix />} />
+            <Route path="/settings/sessions" element={<Sessions />} />
+            <Route path="/settings/invitations" element={<Invitations />} />
+            <Route path="/settings/integrations" element={<Integrations />} />
+            <Route path="/settings/activity" element={<ActivityLog />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/setup" element={<Setup />} />
+            <Route path="/accept" element={<TokenPassword kind="accept" />} />
+            <Route path="/reset" element={<TokenPassword kind="reset" />} />
+            <Route path="/more" element={<More />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes></PageBoundary>
+        </main>
+      </div>
+      <nav className="tabbar" aria-label={t('nav.main')}>
+        {nav(main)}
+        <NavLink to="/more"><Ellipsis size={22} strokeWidth={1.6} /><span>{t('nav.more')}</span></NavLink>
+      </nav>
+    </div>
+  );
+}

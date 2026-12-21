@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import type { Device, Permission } from '@smart-home/shared';
+import { AdapterError } from '../adapters/types.js';
+import { fridgeTargets } from '../integrations/homeassistant.js';
+import type { Db } from '../db/index.js';
+import type { LiveHub } from './hub.js';
+import { runWasher, type WasherCommand } from './washer.js';
+
+/**
+ * Explicit allowlist of real commands. There is no generic "call any HA service" path.
+ * Each capability is OFF until the owner enables it in the app (table live_capabilities).
+ * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
+ */
+export const liveCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
+  z.object({ type: z.literal('fridge_mode'), value: z.enum(['Custom', 'Auto', 'Super Cool', 'Super Freeze']) }),
+  z.object({ type: z.literal('irrigation_duration'), minutes: z.number().int().min(1) }),
+  z.object({ type: z.literal('irrigation_start'), minutes: z.number().int().min(1) }),
+  z.object({ type: z.literal('irrigation_stop') }),
+  z.object({ type: z.literal('irrigation_weather_mode'), enabled: z.boolean() }),
+  z.object({ type: z.literal('irrigation_weather_delay'), value: z.enum(['24h', '48h', '72h', 'cancel']) }),
+  z.object({ type: z.literal('irrigation_smart'), enabled: z.boolean() }),
+  z.object({ type: z.literal('washer_set'), param: z.enum(['program', 'temperature', 'spin', 'drying']), value: z.string().min(1).max(60) }),
+  z.object({ type: z.literal('washer_delay'), minutes: z.number().int().min(0) }),
+  z.object({ type: z.literal('washer_action'), action: z.enum(['start', 'pause', 'stop']) }),
+]);
+export type LiveCommand = z.infer<typeof liveCommandSchema>;
+export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
+
+/** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay'] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null };
+/** null = a safe action (closing the valve) that needs only the user's permission. */
+export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+/** Longest run the app will ever ask for; the controller's own limit is 240 min. */
+export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
+export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
+
+/** Verified functions are allowed for permitted users by default. Anything else needs an explicit owner switch. An explicit owner "off" always wins. */
+export const DEFAULT_ON: readonly Capability[] = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather'];
+
+export async function enabledCapabilities(db: Db, homeId: string, lock = globalLock()): Promise<Capability[]> {
+  if (lock) return [];
+  const rows = await db.query<{ capability: Capability; enabled: boolean }>('select capability, enabled from live_capabilities where home_id = $1', [homeId]);
+  const explicit = new Map(rows.map((r) => [r.capability, r.enabled]));
+  return CAPABILITIES.filter((c) => explicit.get(c) ?? DEFAULT_ON.includes(c));
+}
+
+const inFlight = new Set<string>();
+
+/** Validates against the device's real limits, sends one HA service call, and reports confirmed only when the device state really changed. */
+export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveCommand, confirmMs = 10_000): Promise<CommandStatus> {
+  const client = hub.haClient;
+  if (!client) throw new AdapterError('not_connected', 'gateway not configured');
+  const irrigation = cmd.type.startsWith('irrigation_');
+  const washer = cmd.type.startsWith('washer_');
+  if (device.deviceType !== (irrigation ? 'irrigation' : washer ? 'washer' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
+  if (device.availability !== 'online' || (device.stale && !irrigation)) throw new AdapterError('not_connected', 'device is offline');
+  if (inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
+  if (irrigation) {
+    inFlight.add(device.id);
+    try {
+      if (!hub.canTuyaWrite) throw new AdapterError('unsupported', 'Tuya control is not configured');
+      if (cmd.type === 'irrigation_duration') {
+        if (cmd.minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
+        return (await hub.tuyaCommand([{ code: 'countdown_1', value: cmd.minutes }], (s) => s.countdown_1 === cmd.minutes, confirmMs)) ? 'confirmed' : 'timeout';
+      }
+      if (cmd.type === 'irrigation_weather_mode') return (await hub.tuyaCommand([{ code: 'weather_switch', value: cmd.enabled }], (x) => x.weather_switch === cmd.enabled, confirmMs)) ? 'confirmed' : 'timeout';
+      if (cmd.type === 'irrigation_weather_delay') return (await hub.tuyaCommand([{ code: 'weather_delay', value: cmd.value }], (x) => x.weather_delay === cmd.value, confirmMs)) ? 'confirmed' : 'timeout';
+      if (cmd.type === 'irrigation_smart') return (await hub.tuyaCommand([{ code: 'switch_enabled', value: cmd.enabled }], (x) => x.switch_enabled === cmd.enabled, confirmMs)) ? 'confirmed' : 'timeout';
+      if (cmd.type === 'irrigation_start') return startIrrigation(hub, device, cmd.minutes, confirmMs);
+      // Stop: the valve counts as closed only when Tuya reports switch_1 off AND the gateway shows the valve closed.
+      const off = await hub.tuyaCommand([{ code: 'switch_1', value: false }], (s) => s.switch_1 === false, confirmMs);
+      const closed = off && (await hub.waitFor(hub.entityList.find((e) => /^valve\./.test(e.entity_id) && e.entity_id.includes('sprinkler_controller'))?.entity_id ?? '', (e) => e.state === 'closed', confirmMs));
+      return closed ? 'confirmed' : 'timeout';
+    } finally { inFlight.delete(device.id); }
+  }
+
+  if (washer) {
+    inFlight.add(device.id);
+    try { return await runWasher(hub, cmd as WasherCommand, confirmMs); } finally { inFlight.delete(device.id); }
+  }
+
+  if (cmd.type !== 'fridge_target' && cmd.type !== 'fridge_mode') throw new AdapterError('unsupported', 'command not supported');
+  const t = fridgeTargets(hub.entityList);
+  inFlight.add(device.id);
+  try {
+    if (cmd.type === 'fridge_target') {
+      const e = cmd.zone === 'fridge' ? t.fridge : t.freezer;
+      const { min, max } = (e?.attributes ?? {}) as { min?: number; max?: number };
+      if (!e || typeof min !== 'number' || typeof max !== 'number') throw new AdapterError('unsupported', 'target temperature is not available');
+      if (cmd.value < min || cmd.value > max) throw new AdapterError('invalid_state', `value must be ${min}..${max}`);
+      await client.callService('number', 'set_value', { entity_id: e.entity_id, value: cmd.value });
+      return (await hub.waitFor(e.entity_id, (x) => Number(x.state) === cmd.value, confirmMs)) ? 'confirmed' : 'timeout';
+    }
+    const e = t.mode;
+    if (!e || !(e.attributes.options as string[] | undefined)?.includes(cmd.value)) throw new AdapterError('unsupported', 'mode is not available');
+    await client.callService('select', 'select_option', { entity_id: e.entity_id, option: cmd.value });
+    return (await hub.waitFor(e.entity_id, (x) => x.state === cmd.value, confirmMs)) ? 'confirmed' : 'timeout';
+  } finally { inFlight.delete(device.id); }
+}
+
+/**
+ * Start = write the duration, then open. Refused unless the state is known and idle. Confirmed only when the controller reports the valve
+ * open WITH its own countdown running; if the countdown never appears the valve is closed again immediately (the device timer is the safeguard).
+ */
+async function startIrrigation(hub: LiveHub, device: Device, minutes: number, confirmMs: number): Promise<CommandStatus> {
+  if (minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
+  await hub.pollTuya();
+  const t = hub.tuyaStatus;
+  const valve = (device.state as { valveState?: string | null }).valveState;
+  if (!t || valve !== 'closed') throw new AdapterError('invalid_state', 'valve state is unknown or not closed');
+  if (t.switch_1 !== false || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', 'irrigation is already running');
+  if (t.child_lock === true) throw new AdapterError('invalid_state', 'child lock is on');
+  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => undefined);
+  // 1) write the duration and read it back; the valve is not touched unless the controller confirms it
+  if (!(await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }], (x) => x.countdown_1 === minutes, confirmMs))) throw new AdapterError('upstream_error', 'duration was not confirmed, valve not opened');
+  // 2) open; confirmed only with the controller's own countdown running, otherwise close again at once
+  let ok: boolean;
+  try { ok = await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => x.switch_1 === true && Number(x.countdown_left) > 0, Math.max(confirmMs, 20_000)); }
+  catch (e) { await stop(); throw e; }
+  if (!ok) { await stop(); return 'timeout'; }
+  return 'confirmed';
+}

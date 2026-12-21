@@ -1,0 +1,89 @@
+import { Link } from 'react-router-dom';
+import { Star } from 'lucide-react';
+import type { Device } from '@smart-home/shared';
+import { useDeviceCommand } from '../../shared/api/home';
+import { useT } from '../../shared/i18n';
+import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
+import { Pill, Progress, Toggle } from '../../shared/ui';
+import { type AcState, type FridgeState, type IrrigationState, type WasherState, isConnected, statusKey, stateOf } from './model';
+import { DeviceIcon } from './DeviceIcon';
+
+/** Compact card used in rooms and favorites; full controls live on the section pages. */
+export function DeviceCard({ device, starred, onStar }: { device: Device; starred?: boolean; onStar?: () => void }) {
+  const { t, lang } = useT();
+  const send = useDeviceCommand(device);
+  const connected = isConnected(device);
+  const s = device.state;
+  let line = '';
+  let control: React.ReactNode = null;
+  let link: string | null = null;
+
+  switch (device.deviceType) {
+    case 'light':
+      line = s.on ? `${s.brightness}%` : t('state.off');
+      control = <Toggle label={t(device.name)} checked={Boolean(s.on)} onChange={(on) => send({ type: 'power', on })} />;
+      break;
+    case 'ac': {
+      const a = stateOf<AcState>(device);
+      line = !connected ? t('state.notConnected') : a.on ? `${t(`mode.${a.mode}`)} · ${a.target}°` : t('state.off');
+      control = connected ? <Toggle label={t(device.name)} checked={a.on} onChange={(on) => send({ type: 'power', on })} /> : null;
+      link = '/climate';
+      break;
+    }
+    case 'camera':
+      line = s.privacy ? t('security.privacyOn') : t('state.online');
+      control = <Toggle label={t('security.privacy')} checked={Boolean(s.privacy)} onChange={(on) => send({ type: 'privacy', on })} />;
+      link = '/security';
+      break;
+    case 'door_sensor':
+      line = s.open ? t('security.open') : t('security.closed');
+      link = '/security';
+      break;
+    case 'irrigation': {
+      const z = stateOf<IrrigationState>(device).zones.find((x) => x.remainingSec > 0);
+      line = device.isDemo ? (z ? `${t(z.name)} · ${mmss(z.remainingSec)}` : t('state.idle'))
+        : device.stale || !connected ? t('st.unknown') : stateOf<IrrigationState>(device).zones.some((x) => x.open) ? t('garden.valveOpen') : t('garden.valveClosed');
+      link = '/garden';
+      break;
+    }
+    case 'fridge': {
+      const f = stateOf<FridgeState>(device);
+      line = `${f.fridgeTemp ?? '—'}° / ${f.freezerTemp ?? '—'}°`;
+      link = '/appliances';
+      break;
+    }
+    case 'washer': {
+      const w = stateOf<WasherState>(device);
+      const ws = device.state as { runStatus?: string | null; statusRaw?: string | null; remainingMin: number | null };
+      if (!device.isDemo) line = !connected ? t('st.unknown') : w.status === 'running' ? `${t(statusKey(ws.runStatus))}${ws.remainingMin ? ` · ${hoursMin(ws.remainingMin, lang)}` : ''}` : t(statusKey(ws.statusRaw));
+      else line = w.status === 'running' ? `${t(`stage.${w.stage}`)} · ${hoursMin(w.remainingMin, lang)}` : w.status === 'done' ? t('washer.done') : t('state.idle');
+      link = '/appliances';
+      break;
+    }
+  }
+
+  return (
+    <article className={`device ${connected ? '' : 'device-off'}`}>
+      <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
+      <div className="device-main">
+        {link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>}
+        <span className="device-line">{line}</span>
+        {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
+        {device.deviceType === 'light' && Boolean(s.on) && (
+          <input type="range" min={1} max={100} value={Number(s.brightness)} aria-label={t('light.brightness')}
+            onChange={(e) => send({ type: 'brightness', value: Number(e.target.value) })} />
+        )}
+      </div>
+      {device.deviceType === 'ac' && typeof (s as { roomTemp: number | null }).roomTemp === 'number' && connected && (
+        <span className="device-temp">{fmtNum(Number((s as { roomTemp: number }).roomTemp))}°</span>
+      )}
+      {control}
+      {onStar && (
+        <button type="button" className={`icon-btn ${starred ? 'is-on' : ''}`} aria-pressed={starred} aria-label={t('fav.toggle')} onClick={onStar}>
+          <Star size={18} fill={starred ? 'currentColor' : 'none'} />
+        </button>
+      )}
+      {!connected && <Pill tone="off">{t('state.notConnected')}</Pill>}
+    </article>
+  );
+}
