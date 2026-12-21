@@ -24,6 +24,8 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(26px, 5vw, 34px); letter-spacing: -.02em; line-height: 1.15; }
 h2 { font-size: 17px; letter-spacing: -.01em; }
 a { color: inherit; text-decoration: none; }
+/* Android WebView paints a blue tap flash on links/buttons; Pressed states below replace it */
+a, button, summary, label, [role='button'], [role='tab'] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
@@ -55,6 +57,9 @@ main { padding: 16px 16px 8px; max-width: 1240px; margin: 0 auto; }
 .tabbar a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabbar { padding-inline: 8px; }
 .tabbar a { margin: 6px 2px; border-radius: 18px; }
+.tabbar a { user-select: none; -webkit-touch-callout: none; transition: background-color .1s; }
+.tabbar a:active { background: var(--accent-soft); color: var(--accent); }
+.tabbar a:focus:not(:focus-visible) { outline: 0; }
 .tabbar a.active { color: var(--accent); font-weight: 600; background: var(--accent-soft); }
 @media (min-width: 768px) {
   .shell { grid-template-columns: 232px 1fr; }
@@ -68,6 +73,7 @@ main { padding: 16px 16px 8px; max-width: 1240px; margin: 0 auto; }
   .sidebar hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 8px 0; }
   .sidebar a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; color: var(--muted); }
   .sidebar a:hover { background: var(--surface-2); }
+  .sidebar a:active { background: var(--accent-soft); }
   .sidebar a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .banner { padding-top: 6px; }
 }
