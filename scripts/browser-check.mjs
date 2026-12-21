@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 const base = process.env.BASE_URL ?? 'http://localhost:3111';
 const shots = process.env.SHOTS;
 const widths = [360, 390, 430, 768, 1024, 1440];
-const routes = ['/', '/rooms', '/rooms/living', '/climate', '/energy', '/garden', '/appliances', '/security', '/automations', '/settings', '/more'];
+const routes = ['/', '/rooms', '/rooms/living', '/rooms/all', '/rooms/none', '/climate', '/energy', '/garden', '/appliances', '/security', '/automations', '/settings', '/more'];
 if (shots) mkdirSync(shots, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -20,7 +20,7 @@ for (const theme of ['light', 'dark']) {
     page.on('pageerror', (e) => errors.push(String(e)));
     for (const route of routes) {
       await page.goto(base + route, { waitUntil: 'networkidle' });
-      await page.waitForSelector('h1');
+      await page.waitForSelector('h1:visible');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 0) problems.push(`${theme} ${width} ${route}: horizontal scroll +${overflow}px`);
       if (shots && (theme === 'light' || width === 390 || width === 1440)) {
@@ -46,6 +46,16 @@ for (const theme of ['light', 'dark']) {
   await page.goto(base + '/climate', { waitUntil: 'networkidle' });
   if (!(await page.locator('.tabbar a.active', { hasText: 'Ещё' }).count())) problems.push('More tab not active on /climate');
   if (await page.locator('text=/Demo|Демо/i').count()) problems.push('Demo text visible in the UI');
+  // Rooms: search, open room, details sheet, no commands sent, no edit controls.
+  const before = posts.length;
+  await page.goto(base + '/rooms', { waitUntil: 'networkidle' });
+  await page.fill('input[type=search]', 'кондиц');
+  if ((await page.locator('.room-row').count()) < 2) problems.push('rooms search found nothing');
+  await page.fill('input[type=search]', '');
+  await page.click('.room-row >> nth=0'); await page.waitForSelector('.rooms-content.has-sel');
+  await page.click('.more-btn >> nth=0'); await page.waitForSelector('.sheet');
+  if (await page.locator('text=/Изменить|Удалить|Переместить/').count()) problems.push('rooms edit controls visible');
+  if (posts.length > before) problems.push('rooms view sent a POST');
   await ctx.close();
 }
 await browser.close();

@@ -138,7 +138,7 @@ export const EmptyState = ({ text, action }: { text: string; action?: ReactNode 
 );
 
 /** One sheet for every "details / confirm" interaction: bottom on phones, centred on wide screens. Esc and the backdrop close it. */
-export function BottomSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function BottomSheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   const { t } = useT();
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -148,7 +148,7 @@ export function BottomSheet({ title, onClose, children }: { title: string; onClo
   return (
     <div className="sheet-wrap">
       <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} onClick={onClose} />
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-head"><h2>{title}</h2><button type="button" className="icon-btn" aria-label={t('sheet.close')} onClick={onClose}>×</button></div>
         {children}
       </div>

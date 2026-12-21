@@ -9,7 +9,7 @@ import { Energy } from '../pages/Energy';
 import { Garden } from '../pages/Garden';
 import { Home } from '../pages/Home';
 import { More } from '../pages/More';
-import { RoomDetail, Rooms } from '../pages/Rooms';
+import { Rooms } from '../pages/Rooms';
 import { Security } from '../pages/Security';
 import { Settings } from '../pages/Settings';
 import { Login, Setup, TokenPassword } from '../pages/account/AuthPages';
@@ -90,7 +90,7 @@ export function App() {
           <PageBoundary key={pathname}><Routes>
             <Route path="/" element={<Home />} />
             <Route path="/rooms" element={<Rooms />} />
-            <Route path="/rooms/:id" element={<RoomDetail />} />
+            <Route path="/rooms/:id" element={<Rooms />} />
             <Route path="/climate" element={guard('/climate', 'nav.climate', <Climate />)} />
             <Route path="/energy" element={guard('/energy', 'nav.energy', <Energy />)} />
             <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />

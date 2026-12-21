@@ -350,3 +350,29 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
   .quick-action { margin-top: 0; }
 }
 .home-main .section-head, .home-side .section-head { margin: 8px 0 0; }
+/* Rooms */
+.rooms-layout { display: grid; gap: var(--space); }
+.rooms-list, .rooms-content { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.rooms-list.has-sel { display: none; } .rooms-content:not(.has-sel) { display: none; }
+.search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); }
+.search input { border: 0; flex: 1; min-width: 0; background: transparent; min-height: 44px; padding: 0; }
+.room-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); text-align: left; width: 100%; min-height: var(--tap); }
+.room-row.is-sel { border-color: var(--accent); background: var(--accent-soft); }
+.st-warn { color: #b4540a; font-weight: 600; } .st-good { color: var(--accent); }
+[data-theme='dark'] .st-warn { color: #f0a15c; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); }
+.chip.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; } .facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 1024px) {
+  .rooms-layout { grid-template-columns: 340px minmax(0, 1fr); gap: 24px; }
+  .rooms-list.has-sel, .rooms-content:not(.has-sel) { display: grid; }
+  .rooms-back { display: none; }
+  .sheet-wrap:has(.sheet.side) { align-items: stretch; justify-items: end; }
+  .sheet.side { height: 100dvh; max-height: none; max-width: 420px; border-radius: 24px 0 0 24px; }
+}
+.rooms-content .stack { gap: 0; }
+.more-btn { justify-self: end; min-height: 36px; padding: 0 12px; border: 0; background: none; color: var(--accent); font-weight: 600; }
+.sheet.side { align-content: start; }
+.search input, .search input:focus-visible { border: 0; outline: 0; box-shadow: none; border-radius: 0; }
+.search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
