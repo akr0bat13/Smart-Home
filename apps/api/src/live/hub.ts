@@ -27,7 +27,8 @@ export function diffEvents(prev: Device, cur: Device): Omit<LiveEvent, 'id' | 'a
 }
 
 const OFFLINE_STATES = new Set(['unavailable', 'unknown']);
-const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\./;
+// Xiaomi fridge/washer, Tuya sprinkler, weather, and the TCL AC pair (its climate entity plus the TCL-only beep switch used to recognise it)
+const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\.|^climate\.\w+_climate$|^switch\.\w+_beep_mode_switch$/;
 type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unknown; onmessage: unknown; onclose: unknown; onerror: unknown };
 
 /**

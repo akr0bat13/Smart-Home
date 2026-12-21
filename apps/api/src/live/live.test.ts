@@ -59,3 +59,10 @@ it('house location: saved only when the weather provider answers for it; invalid
   expect((await call('PUT', '/api/live/home-location', loc)).statusCode).toBe(200);
   expect((await call('GET', '/api/live/home-location')).json().location).toMatchObject({ name: 'House', latitude: 8, source: 'manual' });
 });
+
+it('keeps the TCL AC pair from the gateway feed, drops unrelated climate and switches', () => {
+  const h = new LiveHub(null);
+  h.setEntities([e('climate.split_ac_climate', 'cool'), e('switch.split_ac_beep_mode_switch', 'on'), e('climate.other_thing', 'off'), e('switch.garage_light', 'on'), e('light.kitchen', 'on')]);
+  expect(h.entityList.map((x) => x.entity_id).sort()).toEqual(['climate.split_ac_climate', 'switch.split_ac_beep_mode_switch']);
+  expect(h.devices().map((d) => d.deviceType)).toEqual(['ac']);
+});
