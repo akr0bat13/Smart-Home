@@ -1,8 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { api, ApiError } from '../shared/api/client';
+import { api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useSession } from '../shared/api/session';
 import { type Lang, useT } from '../shared/i18n';
@@ -12,16 +11,14 @@ import { HomeLocation } from '../widgets/HomeLocation';
 import { Card, PageHeader, Pill, Segmented, Toggle } from '../shared/ui';
 
 export function Settings() {
-  const { snapshot, act, stale } = useHome();
+  const { snapshot } = useHome();
   const { t, lang, setLang } = useT();
   const [theme, setTheme] = useTheme();
   const [notify, setNotify] = useNotificationsEnabled();
-  const [liveMsg, setLiveMsg] = useState(false);
   const { user } = useSession();
   const qc = useQueryClient();
   const caps = useQuery({ queryKey: ['caps'], queryFn: api.capabilities, enabled: user?.role === 'owner' && snapshot?.appMode === 'live' });
   if (!snapshot) return null;
-  const setMode = (m: 'demo' | 'live') => api.setMode(m).then((s) => qc.setQueryData(['snapshot'], s)).catch((e) => e instanceof ApiError && setLiveMsg(true));
 
   return (
     <>
@@ -51,13 +48,6 @@ export function Settings() {
               options={[{ value: 'system', label: t('theme.system') }, { value: 'light', label: t('theme.light') }, { value: 'dark', label: t('theme.dark') }]} /></div>
           <div className="ctl-row"><span className="ctl-label">{t('settings.notifications')}</span>
             <Toggle label={t('settings.notifications')} checked={notify} onChange={setNotify} /></div>
-        </Card>
-        <Card title={t('settings.mode')}>
-          <div className="ctl-row"><span className="ctl-label">{t('settings.dataMode')}</span>
-            <Segmented label={t('settings.dataMode')} value={snapshot.appMode} disabled={stale || !user} onChange={(m) => void setMode(m)}
-              options={[{ value: 'demo', label: 'Demo' }, { value: 'live', label: 'Live', disabled: !snapshot.liveAvailable }]} /></div>
-          <p className="muted">{liveMsg ? t('settings.liveRefused') : snapshot.appMode === 'live' ? t('settings.liveOn') : t('settings.liveHint')}</p>
-          {snapshot.appMode === 'demo' && <button type="button" className="btn btn-quiet" disabled={stale} onClick={() => void act(api.reset)}>{t('settings.reset')}</button>}
         </Card>
         {snapshot.appMode === 'live' && <HomeLocation />}
         {user?.role === 'owner' && <BackupCard />}

@@ -1,4 +1,5 @@
-import type { ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bot, Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, WashingMachine, Zap, WifiOff } from 'lucide-react';
 import { Appliances } from '../pages/Appliances';
@@ -16,6 +17,7 @@ import { Members } from '../pages/account/Members';
 import { Invitations, Profile, RolesMatrix, Sessions } from '../pages/account/AccessPages';
 import { Integrations } from '../pages/account/Integrations';
 import { ActivityLog } from '../pages/account/ActivityLog';
+import { api } from '../shared/api/client';
 import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
@@ -55,6 +57,9 @@ export function App() {
   useSettingsSync();
   useLiveStream();
   const { snapshot } = useHome();
+  const qc = useQueryClient();
+  // The house is real: a signed-in user is always switched to real data when the server can serve it. There is no way back to the simulation in the UI.
+  useEffect(() => { if (user && snapshot?.appMode === 'demo' && snapshot.liveAvailable) void api.setMode('live').then((s) => qc.setQueryData(['snapshot'], s)).catch(() => undefined); }, [user, snapshot?.appMode, snapshot?.liveAvailable, qc]);
   const perms = new Set(snapshot?.access.permissions ?? []);
   const allowed = (i: Item) => !needs[i.to] || needs[i.to]!.some((p) => perms.has(p));
   const nav = (items: Item[]) => items.filter(allowed).map((i) => <NavItem key={i.to} {...i} />);
@@ -69,7 +74,6 @@ export function App() {
       </aside>
       <div className="content">
         <div className="banners">
-          <div className="banner banner-demo" role="note">{t(snapshot?.appMode === 'live' ? 'banner.live' : 'banner.demo')}</div>
           {stale && !loading && (
             <div className="banner banner-stale" role="status"><WifiOff size={16} />{t('banner.stale', { time: fmtTime(new Date(savedAt).toISOString(), lang) })}</div>
           )}
