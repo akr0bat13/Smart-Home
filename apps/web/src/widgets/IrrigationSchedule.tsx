@@ -4,16 +4,18 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, type AutoSettings, type ScheduleBody, type SchedulesData } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
-import { Card, NumberField, Toggle } from '../shared/ui';
+import { useSession } from '../shared/api/session';
+import { Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const bangkokDate = (offset: number) => new Date(Date.now() + 7 * 36e5 + offset * 864e5).toISOString().slice(0, 10);
-type Rule = SchedulesData['schedules'][number];
+export type Rule = SchedulesData['schedules'][number];
+export const refreshRules = (qc: ReturnType<typeof useQueryClient>) => Promise.all([qc.invalidateQueries({ queryKey: ['irr-schedules'] }), qc.invalidateQueries({ queryKey: ['automations'] }), qc.invalidateQueries({ queryKey: ['irr-history'] })]);
 type Mode = 'every' | 'weekdays' | 'weekend' | 'custom' | 'once';
 const PRESET: Record<'every' | 'weekdays' | 'weekend', number[]> = { every: [1, 2, 3, 4, 5, 6, 7], weekdays: [1, 2, 3, 4, 5], weekend: [6, 7] };
 const pad = (v: string) => v.padStart(2, '0');
 
-function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number; onDone: () => void }) {
+export function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number; onDone: (created?: { next: string | null; enabled: boolean }) => void }) {
   const { t } = useT();
   const qc = useQueryClient();
   const [name, setName] = useState(initial?.name ?? '');
@@ -28,12 +30,12 @@ function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number; onDon
   const [err, setErr] = useState('');
   const valid = name.trim() !== '' && Number(hh) <= 23 && Number(mm) <= 59 && hh !== '' && mm !== '' && Number(minutes) >= 1 && Number(minutes) <= max && minutes !== '' && (mode === 'once' || (mode === 'custom' ? days.length > 0 : true));
   const save = useMutation({
-    mutationFn: () => {
-      const body: ScheduleBody = { name: name.trim(), startTime: `${pad(hh)}:${pad(mm)}`, minutes: Number(minutes), weather,
-        days: mode === 'once' ? [] : mode === 'custom' ? days : PRESET[mode], onceDate: mode === 'once' ? bangkokDate(offset) : null };
+    mutationFn: (enable: boolean) => {
+      const body: ScheduleBody & { enabled?: boolean } = { name: name.trim(), startTime: `${pad(hh)}:${pad(mm)}`, minutes: Number(minutes), weather,
+        days: mode === 'once' ? [] : mode === 'custom' ? days : PRESET[mode], onceDate: mode === 'once' ? bangkokDate(offset) : null, ...(initial ? {} : { enabled: enable }) };
       return (initial ? api.updateSchedule(initial.id, body) : api.createSchedule(body)) as Promise<unknown>;
     },
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['irr-schedules'] }); onDone(); },
+    onSuccess: (r, enable) => { void refreshRules(qc); onDone(initial ? undefined : { next: (r as { next: string | null }).next, enabled: enable }); },
     onError: () => setErr(t('sched.saveFailed')),
   });
   return (
@@ -48,10 +50,15 @@ function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number; onDon
         <div className="chips" role="radiogroup" aria-label={t('sched.repeat')}>{(['every', 'weekdays', 'weekend', 'custom', 'once'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} className="chip" onClick={() => { setMode(m); if (m === 'custom' && days.length === 7) setDays([]); }}>{t(`sched.mode.${m}`)}</button>)}</div>
         {mode === 'custom' && <div className="chips" role="group" aria-label={t('sched.days')}>{DAYS.map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} aria-checked={days.includes(d)} className="chip chip-day" onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{t(`sched.d${d}`)}</button>)}</div>}
         {mode === 'once' && <div className="chips" role="radiogroup" aria-label={t('sched.once')}>{[0, 1, 2].map((o) => <button key={o} type="button" role="radio" aria-checked={offset === o} className="chip" onClick={() => setOffset(o)}>{t(`sched.day${o}`)} · {bangkokDate(o).slice(5)}</button>)}</div>}</div>
-      <Toggle label={t('sched.useWeather')} checked={weather} onChange={setWeather} />
-      {!initial && <p className="field-hint">{t('sched.startsOff')}</p>}
+      <ToggleRow label={t('sched.useWeather')} hint={t('sched.useWeatherHint')} checked={weather} onChange={setWeather} />
       {err && <p className="field-hint" data-invalid="true">{err}</p>}
-      <div className="chips"><button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t('sched.save')}</button><button type="button" className="btn btn-ghost" onClick={onDone}>{t('sched.cancel')}</button></div>
+      <div className="chips">
+        {initial
+          ? <button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(initial.enabled)}>{t('sched.save')}</button>
+          : <><button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>{t('sched.saveEnable')}</button>
+            <button type="button" className="btn btn-quiet" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
+        <button type="button" className="btn btn-ghost" onClick={() => onDone()}>{t('sched.cancel')}</button>
+      </div>
     </div>
   );
 }
@@ -60,9 +67,9 @@ function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const [f, setF] = useState<Record<keyof AutoSettings, string | boolean>>(() => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])) as never);
-  const save = useMutation({ mutationFn: () => api.saveAutomationSettings(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'boolean' ? v : Number(v)])) as unknown as AutoSettings), onSuccess: () => void qc.invalidateQueries({ queryKey: ['irr-schedules'] }) });
+  const save = useMutation({ mutationFn: () => api.saveAutomationSettings(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'boolean' ? v : Number(v)])) as unknown as AutoSettings), onSuccess: () => void refreshRules(qc) });
   const num = (k: keyof AutoSettings, label: string, unit: string, min: number, max: number) => <label className="field"><span>{label}</span><NumberField label={label} value={String(f[k])} min={min} max={max} unit={unit} disabled={!can} onChange={(v) => setF({ ...f, [k]: v })} /></label>;
-  const tog = (k: keyof AutoSettings, label: string) => <Toggle label={label} checked={f[k] === true} disabled={!can} onChange={(v) => setF({ ...f, [k]: v })} />;
+  const tog = (k: keyof AutoSettings, label: string, hint?: string) => <ToggleRow label={label} hint={hint} checked={f[k] === true} disabled={!can} onChange={(v) => setF({ ...f, [k]: v })} />;
   return (
     <details className="sched-rules">
       <summary>{t('sched.weatherRules')}</summary>
@@ -80,6 +87,21 @@ function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
   );
 }
 
+/** Scheduled runs need the owner's switch. The owner gets a one-tap button here instead of a trip to Settings. */
+export function AutoRunNotice({ on }: { on: boolean }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const { user } = useSession();
+  const enable = useMutation({ mutationFn: () => api.setCapability('irrigation.auto', true), onSuccess: () => void qc.invalidateQueries({ queryKey: ['snapshot'] }) });
+  if (on) return null;
+  return (
+    <div className="note">
+      <p>{t('sched.autoOff')}</p>
+      {user?.role === 'owner' ? <button type="button" className="btn" disabled={enable.isPending} onClick={() => enable.mutate()}>{t('sched.allowAuto')}</button> : <p className="field-hint">{t('sched.askOwner')}</p>}
+    </div>
+  );
+}
+
 export function IrrigationSchedule() {
   const { t, lang } = useT();
   const qc = useQueryClient();
@@ -89,9 +111,10 @@ export function IrrigationSchedule() {
   const canManage = perms.includes('irrigation.schedule.manage');
   const autoOn = (snapshot?.liveCommands ?? []).includes('irrigation.auto');
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
-  const q = useQuery({ queryKey: ['irr-schedules'], queryFn: api.irrigationSchedules, enabled: canView, refetchInterval: 60_000 });
-  const toggle = useMutation({ mutationFn: (r: Rule) => api.updateSchedule(r.id, { enabled: !r.enabled }), onSuccess: () => void qc.invalidateQueries({ queryKey: ['irr-schedules'] }) });
-  const del = useMutation({ mutationFn: (id: string) => api.deleteSchedule(id), onSuccess: () => void qc.invalidateQueries({ queryKey: ['irr-schedules'] }) });
+  const q = useQuery({ queryKey: ['irr-schedules'], queryFn: api.irrigationSchedules, enabled: canView, refetchInterval: 30_000 });
+  const toggle = useMutation({ mutationFn: (r: Rule) => api.updateSchedule(r.id, { enabled: !r.enabled }), onSuccess: () => void refreshRules(qc) });
+  const del = useMutation({ mutationFn: (id: string) => api.deleteSchedule(id), onSuccess: () => void refreshRules(qc) });
+  const [created, setCreated] = useState<{ next: string | null; enabled: boolean } | null>(null);
   if (!canView) return null;
   const d = q.data;
   const stamp = (iso: string) => new Date(iso).toLocaleString(lang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
@@ -99,7 +122,8 @@ export function IrrigationSchedule() {
   const next = d?.schedules.filter((r) => r.next).sort((a, b) => Date.parse(a.next!) - Date.parse(b.next!))[0];
   return (
     <Card title={t('sched.title')} className="span-all">
-      {!autoOn && <p className="note">{t('sched.autoOff')}</p>}
+      <AutoRunNotice on={autoOn} />
+      {created && <p className="note" role="status">{created.enabled ? `${t('sched.createdOn')}${created.next ? `: ${stamp(created.next)}` : ''}. ${t('sched.weatherApplied')}` : t('sched.createdOff')}</p>}
       <dl className="kv">
         <dt>{t('sched.next')}</dt><dd>{next ? `${stamp(next.next!)} · ${next.minutes} ${t('unit.min')} · ${next.name}` : t('sched.noNext')}</dd>
         <dt>{t('sched.tz')}</dt><dd>Asia/Bangkok</dd>
@@ -121,8 +145,8 @@ export function IrrigationSchedule() {
           </li>
         ))}
       </ul>
-      {editing === 'new' && d && <RuleForm max={d.maxMinutes} onDone={() => setEditing(null)} />}
-      {canManage && editing === null && <button type="button" className="btn" onClick={() => setEditing('new')}><Plus size={16} />{t('sched.add')}</button>}
+      {editing === 'new' && d && <RuleForm max={d.maxMinutes} onDone={(c) => { setEditing(null); setCreated(c ?? null); }} />}
+      {canManage && editing === null && <button type="button" className="btn" onClick={() => { setCreated(null); setEditing('new'); }}><Plus size={16} />{t('sched.add')}</button>}
       {!canManage && <p className="field-hint">{t('sched.noRight')}</p>}
       {d && <WeatherRules key={JSON.stringify(d.settings)} s={d.settings} can={perms.includes('irrigation.weather.manage')} />}
       {d && d.runs.length > 0 && <>

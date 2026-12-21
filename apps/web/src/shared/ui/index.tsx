@@ -34,6 +34,16 @@ export function Toggle({ checked, onChange, label, disabled }: {
   );
 }
 
+/** A switch always comes with a visible name and, when useful, a one-line explanation. */
+export function ToggleRow({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+  return (
+    <div className="toggle-row">
+      <div><strong>{label}</strong>{hint && <p className="field-hint">{hint}</p>}</div>
+      <Toggle label={label} checked={checked} onChange={onChange} disabled={disabled} />
+    </div>
+  );
+}
+
 export function Segmented<T extends string>({ value, options, onChange, label, disabled }: {
   value: T; options: { value: T; label: string; disabled?: boolean }[]; onChange: (v: T) => void; label: string; disabled?: boolean;
 }) {

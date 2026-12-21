@@ -66,8 +66,9 @@ export const api = {
   audit: (q: { before?: number; limit: number; result?: string }) => request<AuditRow[]>(`/audit?${new URLSearchParams({ limit: String(q.limit), ...(q.before ? { before: String(q.before) } : {}), ...(q.result ? { result: q.result } : {}) })}`),
   liveCommand: (id: string, cmd: object) => request<{ status: string }>(`/live/devices/${encodeURIComponent(id)}/commands`, 'POST', cmd),
   irrigationConsumption: () => request<{ days: { day: string; liters: number; coveredFrom: number; complete: boolean }[]; unattributed: { from: number; to: number; liters: number }[]; resets: number; firstAt: number | null; latest: { at: number; total: number } | null }>('/live/irrigation/consumption'),
+  automations: () => request<AutomationsData>('/live/automations'),
   irrigationSchedules: () => request<SchedulesData>('/live/irrigation/schedules'),
-  createSchedule: (b: ScheduleBody) => request<{ id: string }>('/live/irrigation/schedules', 'POST', b),
+  createSchedule: (b: ScheduleBody & { enabled?: boolean }) => request<{ id: string; next: string | null }>('/live/irrigation/schedules', 'POST', b),
   updateSchedule: (id: string, b: Partial<ScheduleBody> & { enabled?: boolean }) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'PATCH', b),
   deleteSchedule: (id: string) => request<{ ok: true }>(`/live/irrigation/schedules/${id}`, 'DELETE'),
   saveAutomationSettings: (b: AutoSettings) => request<AutoSettings>('/live/irrigation/automation-settings', 'PUT', b),
@@ -85,4 +86,13 @@ export interface SchedulesData {
   schedules: { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; next: string | null; source: string }[];
   runs: { schedule_id: string | null; schedule_name: string; planned_for: string; result: string; detail: string | null; minutes: number | null }[];
   settings: AutoSettings; maxMinutes: number; timezone: string;
+}
+
+export interface AutoRun { schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null }
+export interface AutomationsData {
+  automations: { id: string; kind: string; category: string; name: string; device: string; enabled: boolean; source: string;
+    trigger: { type: 'time'; days: number[]; time: string } | { type: 'once'; date: string; time: string };
+    conditions: { type: 'weather'; past: { hours: number; mm: number } | null; forecast: { hours: number; mm: number; probability: number } | null }[];
+    action: { type: 'irrigation_start'; minutes: number }; next: string | null; last: AutoRun | null }[];
+  history: AutoRun[]; categories: { id: string; connected: boolean }[]; maxMinutes: number;
 }

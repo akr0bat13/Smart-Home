@@ -4,8 +4,14 @@ import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp } from '../shared/lib/format';
 import { Card, PageHeader, Toggle } from '../shared/ui';
+import { LiveAutomations } from './LiveAutomations';
 
 export function Automations() {
+  const { snapshot } = useHome();
+  return snapshot?.appMode === 'live' ? <LiveAutomations /> : <DemoAutomations />;
+}
+
+function DemoAutomations() {
   const { snapshot, act, stale } = useHome();
   const { t, lang } = useT();
   if (!snapshot) return null;
