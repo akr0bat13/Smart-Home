@@ -38,10 +38,14 @@ export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigat
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
 
+/** Verified functions are allowed for permitted users by default. Anything else needs an explicit owner switch. An explicit owner "off" always wins. */
+export const DEFAULT_ON: readonly Capability[] = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather'];
+
 export async function enabledCapabilities(db: Db, homeId: string, lock = globalLock()): Promise<Capability[]> {
   if (lock) return [];
-  const rows = await db.query<{ capability: Capability }>('select capability from live_capabilities where home_id = $1 and enabled', [homeId]);
-  return rows.map((r) => r.capability).filter((c) => CAPABILITIES.includes(c));
+  const rows = await db.query<{ capability: Capability; enabled: boolean }>('select capability, enabled from live_capabilities where home_id = $1', [homeId]);
+  const explicit = new Map(rows.map((r) => [r.capability, r.enabled]));
+  return CAPABILITIES.filter((c) => explicit.get(c) ?? DEFAULT_ON.includes(c));
 }
 
 const inFlight = new Set<string>();

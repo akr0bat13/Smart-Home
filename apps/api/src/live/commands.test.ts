@@ -14,12 +14,17 @@ function setup(applies: boolean) {
   return { hub, calls, device: hub.devices().find((d) => d.deviceType === 'fridge')! };
 }
 
-it('capabilities are off until the owner enables them; the global lock overrides', async () => {
-  const rows: { capability: string }[] = [];
+it('verified functions are on by default, others need the owner; an explicit off wins; the global lock overrides', async () => {
+  const rows: { capability: string; enabled: boolean }[] = [];
   const db = { query: async () => rows } as never;
-  expect(await enabledCapabilities(db, 'h', false)).toEqual([]);
-  rows.push({ capability: 'fridge.temperature' }, { capability: 'bogus' });
-  expect(await enabledCapabilities(db, 'h', false)).toEqual(['fridge.temperature']);
+  const d = await enabledCapabilities(db, 'h', false);
+  expect(d).toContain('irrigation.start');
+  expect(d).not.toContain('washer.start');
+  expect(d).not.toContain('irrigation.auto');
+  rows.push({ capability: 'irrigation.start', enabled: false }, { capability: 'washer.start', enabled: true }, { capability: 'bogus', enabled: true });
+  const e = await enabledCapabilities(db, 'h', false);
+  expect(e).not.toContain('irrigation.start');
+  expect(e).toContain('washer.start');
   expect(await enabledCapabilities(db, 'h', true)).toEqual([]);
 });
 
