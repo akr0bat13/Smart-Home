@@ -11,6 +11,7 @@ import { useT } from '../shared/i18n';
 import { fmtStamp, hoursMin, plural } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { ApplianceSheet } from '../widgets/appliances';
+import { ClimateSheet } from '../widgets/climate';
 import { BottomSheet, EmptyState, Pill } from '../shared/ui';
 import { WaterSheet } from '../widgets/WaterSheet';
 
@@ -113,7 +114,8 @@ export function Rooms() {
       </section>
 
       {opened && (opened.deviceType === 'fridge' || opened.deviceType === 'washer') && <ApplianceSheet device={opened} onClose={() => setOpen(null)} />}
-      {opened && opened.deviceType !== 'fridge' && opened.deviceType !== 'washer' && (
+      {opened && opened.deviceType === 'ac' && <ClimateSheet device={opened} onClose={() => setOpen(null)} />}
+      {opened && !['fridge', 'washer', 'ac'].includes(opened.deviceType) && (
         <BottomSheet title={t(opened.name)} side onClose={() => setOpen(null)}>
           <DeviceCard device={opened} hideTitle starred={favs.includes(opened.id)} onStar={() => setFavs(favs.includes(opened.id) ? favs.filter((x) => x !== opened.id) : [...favs, opened.id])} />
           <dl className="facts">

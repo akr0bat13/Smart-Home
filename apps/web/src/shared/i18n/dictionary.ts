@@ -53,7 +53,7 @@ const baseRows: [string, string, string][] = [
   ['climate.schedule', 'Расписание', 'Schedule'], ['climate.scheduleOn', 'Включение', 'On time'], ['climate.scheduleOff', 'Выключение', 'Off time'],
   ['climate.assumedHint', 'Управление через ИК-пульт: фактическое состояние не подтверждается.', 'Controlled via infrared: the real state is not confirmed.'],
   ['climate.notConnectedHint', 'Кондиционер не подключён. Управление появится после настройки интеграции.', 'Not connected. Control will appear once an integration is set up.'],
-  ['mode.cool', 'Холод', 'Cool'], ['mode.dry', 'Осушение', 'Dry'], ['mode.fan', 'Вентиляция', 'Fan'], ['mode.auto', 'Авто', 'Auto'], ['mode.heat', 'Тепло', 'Heat'],
+  ['mode.cool', 'Охлаждение', 'Cool'], ['mode.dry', 'Осушение', 'Dry'], ['mode.fan', 'Вентиляция', 'Fan'], ['mode.auto', 'Авто', 'Auto'], ['mode.heat', 'Тепло', 'Heat'],
   ['fan.auto', 'Авто', 'Auto'], ['fan.low', 'Низкая', 'Low'], ['fan.medium', 'Средняя', 'Medium'], ['fan.high', 'Высокая', 'High'],
   ['conn.cloud', 'Облако', 'Cloud'], ['conn.local', 'Локально', 'Local'], ['conn.infrared', 'ИК-пульт', 'Infrared'], ['conn.demo', 'Демо', 'Demo'],
   ['accuracy.confirmed', 'Состояние подтверждено', 'State confirmed'], ['accuracy.assumed', 'Состояние предполагаемое', 'State assumed'], ['accuracy.unknown', 'Состояние неизвестно', 'State unknown'],

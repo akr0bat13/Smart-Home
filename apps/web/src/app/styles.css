@@ -456,3 +456,18 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; }
 .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .appl-grid { align-items: start; }
+
+/* Climate */
+.clim { display: grid; gap: 14px; align-content: start; }
+.clim-head { display: flex; align-items: center; gap: 12px; }
+.clim-head .appl-head { flex: 1; min-width: 0; }
+.clim-icon { width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); flex: none; }
+.clim-off .clim-icon { color: var(--muted); }
+.clim-temps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; }
+.clim-temps > div { display: grid; gap: 4px; }
+.clim-set { border-left: 1px solid var(--line); padding-left: 12px; }
+.clim .temp-val, .clim-temps .temp-val { font-size: 38px; }
+.clim-foot { display: flex; justify-content: space-between; align-items: center; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 0 0; color: inherit; width: 100%; cursor: pointer; }
+.truth { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.truth-ok { color: var(--muted); } .truth-warn { color: var(--warn); } .truth-bad { color: var(--bad); } .truth-off { color: var(--muted); }
+.about summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
