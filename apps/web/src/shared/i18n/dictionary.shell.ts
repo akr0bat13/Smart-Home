@@ -1,5 +1,9 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['rf.unsaved', 'У вас есть несохранённые изменения', 'You have unsaved changes'],
+  ['rf.keep', 'Продолжить редактирование', 'Keep editing'],
+  ['rf.leave', 'Выйти без сохранения', 'Leave without saving'],
+  ['rf.weatherShared', 'Общие настройки для всех правил, учитывающих погоду. Изменение затронет их все.', 'Shared by every rule that uses weather. Changing them affects all of those rules.'],
   ['auto.journalBtn', 'Журнал', 'Log'],
   ['auto.createBtn', 'Создать правило', 'Create rule'],
   ['auto.summary', 'Сводка автоматизаций', 'Automations summary'],

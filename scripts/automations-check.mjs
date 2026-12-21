@@ -20,6 +20,9 @@ for (const theme of ['light', 'dark']) {
   check(await p.locator('.rules-sum', { hasText: 'Включены' }).count(), `${theme}: summary missing`);
   check(await p.locator('.rule', { hasText: 'Последний запуск пропущен' }).count(), `${theme}: skipped marker missing`);
   check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme}: horizontal scroll`);
+  const card = await p.locator('.rule >> nth=0').innerText();
+  const at = card.match(/· (\d\d:\d\d)/)?.[1], nx = card.match(/Следующий: [^\d]*(\d\d:\d\d)/)?.[1];
+  check(at && at === nx, `${theme}: rule time ${at} and next run ${nx} differ`);
   await shot(p, `auto-390-${theme}`);
   if (theme === 'light') {
     await p.click('.chip:has-text("Выключенные")');
@@ -37,9 +40,17 @@ for (const theme of ['light', 'dark']) {
     check(await p.locator('.rule-detail', { hasText: 'Пропустить, если за последние 12 ч выпало 3 мм' }).count(), 'condition text missing');
     await shot(p, 'auto-detail-390');
     await p.click('text=Редактировать'); await p.waitForSelector('.rf'); await shot(p, 'auto-edit-390');
-    await p.click('.rf > .chips button:has-text("Сохранить")'); await p.waitForTimeout(500);
+    await p.click('.rf-actions button:has-text("Сохранить")'); await p.waitForTimeout(500);
     const patch = writes.find((w) => w.method === 'PATCH');
     check(patch && !/enabled/.test(patch.body ?? ''), 'editing must not send "enabled"');
+    await open(p, '/automations/a1'); await p.click('text=Редактировать'); await p.waitForSelector('.rf'); // in-app navigation keeps Back inside the SPA
+    await p.fill('.rf input[maxlength="60"]', 'Новое имя'); await p.click('.tabbar a:has-text("Дом")'); await p.waitForSelector('.sheet');
+    await shot(p, 'auto-unsaved-390');
+    await p.click('button:has-text("Продолжить редактирование")'); check(/edit/.test(p.url()), 'keep editing should stay on the editor');
+    await p.goBack(); await p.waitForSelector('.sheet'); check(/edit/.test(p.url()), 'Back from a dirty editor should ask first');
+    await p.click('button:has-text("Выйти без сохранения")'); await p.waitForTimeout(400); check(!/edit/.test(p.url()), 'leaving without saving should navigate');
+    await open(p, '/automations/a1/edit', '.rf'); await p.click('.tabbar a:has-text("Дом")'); await p.waitForTimeout(400);
+    check(await p.locator('.sheet').count() === 0, 'untouched editor must not ask');
     await open(p, '/automations/a1'); await p.click('button:has-text("Удалить")'); await p.waitForSelector('.sheet');
     check(!writes.some((w) => w.method === 'DELETE'), 'delete sent before confirmation');
     await shot(p, 'auto-delete-390'); await p.keyboard.press('Escape');

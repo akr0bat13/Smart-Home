@@ -426,3 +426,10 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .rules .sheet-actions { flex-wrap: wrap; } .rules .sheet-actions .btn { min-width: 140px; }
 @media (min-width: 768px) { .rules-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .rule-editor, .rule-detail { max-width: 720px; } }
 @media (min-width: 1024px) { .rules-create { flex-basis: auto; order: 2; } .rules-journal { order: 1; } .rules-sum { max-width: 520px; } }
+.rf-actions { position: sticky; bottom: calc(var(--tabbar-h, 68px) + env(safe-area-inset-bottom)); z-index: 5; display: grid; gap: 8px; padding: 12px 0; background: linear-gradient(to top, var(--bg) 78%, transparent); }
+.rf-actions .btn-ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.wr-sum { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; min-height: var(--tap); list-style: none; }
+.wr-sum::-webkit-details-marker { display: none; } .wr-sum span { display: grid; } .wr-sum small { font-size: 13px; }
+.sched-rules[open] .chev { transform: rotate(90deg); } .chev { transition: transform .15s; flex: none; color: var(--muted); }
+@media (min-width: 768px) { .rf-actions { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
+@media (min-width: 1024px) { .rf-actions { bottom: 0; } .rules-create { width: auto; flex: none; } }

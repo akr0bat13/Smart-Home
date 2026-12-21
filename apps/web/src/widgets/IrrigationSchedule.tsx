@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Cloud, Clock, Droplets, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useBlocker } from 'react-router-dom';
+import { ChevronRight, Cloud, Clock, Droplets, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, type AutoSettings, type ScheduleBody, type SchedulesData } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { useSession } from '../shared/api/session';
-import { Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
+import { BottomSheet, Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const bangkokDate = (offset: number) => new Date(Date.now() + 7 * 36e5 + offset * 864e5).toISOString().slice(0, 10);
@@ -28,6 +29,18 @@ export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; m
   const [offset, setOffset] = useState(0);
   const [weather, setWeather] = useState(initial?.weather ?? true);
   const [err, setErr] = useState('');
+  // Unsaved-changes guard: compare against the values the form opened with; never auto-saves.
+  const snap = JSON.stringify([name, hh, mm, minutes, mode, days, offset, weather]);
+  const first = useRef(snap);
+  const saved = useRef(false);
+  const dirty = snap !== first.current && !saved.current;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const valid = name.trim() !== '' && Number(hh) <= 23 && Number(mm) <= 59 && hh !== '' && mm !== '' && Number(minutes) >= 1 && Number(minutes) <= max && minutes !== '' && (mode === 'once' || (mode === 'custom' ? days.length > 0 : true));
   const save = useMutation({
     mutationFn: (enable: boolean) => {
@@ -35,7 +48,7 @@ export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; m
         days: mode === 'once' ? [] : mode === 'custom' ? days : PRESET[mode], onceDate: mode === 'once' ? bangkokDate(offset) : null, ...(initial ? {} : { enabled: enable }) };
       return (initial ? api.updateSchedule(initial.id, body) : api.createSchedule(body)) as Promise<unknown>;
     },
-    onSuccess: (r, enable) => { void refreshRules(qc); onDone(initial ? undefined : { next: (r as { next: string | null }).next, enabled: enable }); },
+    onSuccess: (r, enable) => { saved.current = true; void refreshRules(qc); onDone(initial ? undefined : { next: (r as { next: string | null }).next, enabled: enable }); },
     onError: () => setErr(t('sched.saveFailed')),
   });
   return (
@@ -57,13 +70,21 @@ export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; m
           <div className="chips" role="radiogroup" aria-label={t('sched.duration')}>{['5', '10', '15', '30', '60'].filter((m) => Number(m) <= max).map((m) => <button key={m} type="button" role="radio" aria-checked={minutes === m} className="chip" onClick={() => setMinutes(m)}>{m}</button>)}</div>
           <NumberField label={t('sched.duration')} value={minutes} min={1} max={max} unit={t('unit.min')} onChange={setMinutes} /></div></section>
       {err && <p className="field-hint" data-invalid="true">{err}</p>}
-      <div className="chips">
+      <div className="rf-actions">
         {initial
-          ? <button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(initial.enabled)}>{t('sched.save')}</button>
-          : <><button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>{t('sched.saveEnable')}</button>
-            <button type="button" className="btn btn-quiet" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
-        <button type="button" className="btn btn-ghost" onClick={() => onDone()}>{t('sched.cancel')}</button>
+          ? <button type="button" className="btn btn-primary btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(initial.enabled)}>{t('sched.save')}</button>
+          : <><button type="button" className="btn btn-primary btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>{t('sched.saveEnable')}</button>
+            <button type="button" className="btn btn-quiet btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
+        <button type="button" className="btn btn-ghost btn-lg" onClick={() => onDone()}>{t('sched.cancel')}</button>
       </div>
+      {blocker.state === 'blocked' && (
+        <BottomSheet title={t('rf.unsaved')} onClose={() => blocker.reset()}>
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => blocker.reset()}>{t('rf.keep')}</button>
+            <button type="button" className="btn btn-stop btn-lg" onClick={() => blocker.proceed()}>{t('rf.leave')}</button>
+          </div>
+        </BottomSheet>
+      )}
     </div>
   );
 }
@@ -77,7 +98,7 @@ export function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
   const tog = (k: keyof AutoSettings, label: string, hint?: string) => <ToggleRow label={label} hint={hint} checked={f[k] === true} disabled={!can} onChange={(v) => setF({ ...f, [k]: v })} />;
   return (
     <details className="sched-rules">
-      <summary>{t('sched.weatherRules')}</summary>
+      <summary className="wr-sum"><span><strong>{t('sched.weatherRules')}</strong><small className="muted">{t('rf.weatherShared')}</small></span><ChevronRight className="chev" size={20} aria-hidden /></summary>
       <p className="field-hint">{t('sched.modelNote')}</p>
       <div className="stack">
         {tog('past_enabled', t('sched.ruleA'))}

@@ -7,7 +7,7 @@ export const browser = await chromium.launch({ executablePath: exe, args: ['--no
 export const problems = [];
 export const iso = (m) => new Date(Date.now() + m * 60000).toISOString();
 const hours = (p) => Array.from({ length: 6 }, (_, i) => ({ datetime: iso(i * 60), temperature: 31, precipitation_probability: p, precipitation: 0, condition: 'sunny' }));
-export const rule = (id, name, min, mins, weather, extra = {}) => ({ ...({ id, kind: 'irrigation', category: 'irrigation', name, device: 'x', enabled: true, source: 'smart_home', trigger: { type: 'time', days: [1, 2, 3, 4, 5, 6, 7], time: '16:00' }, conditions: weather ? [{ type: 'weather', past: null, forecast: { hours: 3, mm: 1, probability: 60 } }] : [], action: { type: 'irrigation_start', minutes: mins }, next: iso(min), last: null }), ...extra });
+export const rule = (id, name, min, mins, weather, extra = {}) => ({ ...({ id, kind: 'irrigation', category: 'irrigation', name, device: 'x', enabled: true, source: 'smart_home', trigger: { type: 'time', days: [1, 2, 3, 4, 5, 6, 7], time: new Date(Date.now() + min * 60000 + 7 * 36e5).toISOString().slice(11, 16) }, conditions: weather ? [{ type: 'weather', past: null, forecast: { hours: 3, mm: 1, probability: 60 } }] : [], action: { type: 'irrigation_start', minutes: mins }, next: iso(min), last: null }), ...extra });
 export const scenario = (o = {}) => ({
   open: false, online: true, stale: false, perms: true, start: true, auto: true, manage: true, weather: 'ok', counter: 'data', hist: true, ...o,
 });
