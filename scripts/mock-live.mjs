@@ -23,7 +23,7 @@ export async function page(ctxOpts, sc) {
     j.appMode = 'live';
     const d = j.devices.find((x) => x.deviceType === 'irrigation');
     d.isDemo = false; d.availability = sc.online ? 'online' : 'offline'; d.stale = sc.stale;
-    d.state = { zones: [{ id: 'z1', name: 'Сад', remainingSec: 0, runMinutes: 0, open: sc.open }], batteryPct: 86, countdownMin: 13, leftMin: sc.open ? 8 : null, weatherSwitch: true, scheduleEnabled: true, weatherDelay: null, run: sc.open ? { startedAt: Date.now() - 5 * 60000, totalMin: 13 } : null };
+    d.state = { zones: [{ id: 'z1', name: 'Сад', remainingSec: 0, runMinutes: 0, open: sc.open }], batteryPct: 86, countdownMin: 13, leftMin: sc.open ? 8 : null, weatherSwitch: true, scheduleEnabled: true, weatherDelay: null, run: sc.open ? { startedAt: Date.now() - (5 * 60 + 35) * 1000, totalMin: 13, waterStart: sc.waterStart ?? null } : null, flowLpm: sc.flow ?? null, totalLiters: sc.total ?? null };
     j.liveCommands = [...(sc.start ? ['irrigation.start', 'irrigation.weather', 'irrigation.smart'] : []), ...(sc.auto ? ['irrigation.auto'] : [])];
     j.irrigationMaxMin = 60;
     if (sc.perms) j.access.permissions = [...new Set([...j.access.permissions, 'irrigation.start', 'irrigation.stop', 'irrigation.analytics', 'automations.view', 'irrigation.weather', 'irrigation.schedule', 'irrigation.schedule.view', ...(sc.manage ? ['irrigation.schedule.manage', 'irrigation.weather.manage'] : [])])];

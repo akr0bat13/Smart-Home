@@ -53,7 +53,7 @@ for (const theme of ['light', 'dark']) {
   if ((await page.locator('.room-row').count()) < 2) problems.push('rooms search found nothing');
   await page.fill('input[type=search]', '');
   await page.click('.room-row >> nth=0'); await page.waitForSelector('.rooms-content.has-sel');
-  await page.click('.more-btn >> nth=0'); await page.waitForSelector('.sheet');
+  await page.click('.room-devs .device-go >> nth=0'); await page.waitForSelector('.sheet');
   if (await page.locator('text=/Изменить|Удалить|Переместить/').count()) problems.push('rooms edit controls visible');
   if (posts.length > before) problems.push('rooms view sent a POST');
   await ctx.close();

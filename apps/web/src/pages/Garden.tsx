@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Device } from '@smart-home/shared';
 import { BatteryMedium, ChevronRight, Clock, Droplet, Droplets, Square } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { type IrrigationState, ofType, stateOf } from '../entities/device/model'
 import { api, ApiError } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
+import { cycleLiters, elapsed } from '../shared/lib/cycle';
 import { clockTime, dayLabel, ruleLink, upcoming } from '../shared/lib/when';
 import { IrrigationSchedule } from '../widgets/IrrigationSchedule';
 import { WaterSheet } from '../widgets/WaterSheet';
@@ -163,10 +164,12 @@ export function Garden() {
   const hist = useQuery({ queryKey: ['irr-history'], queryFn: api.irrigationHistory, enabled: live && perms.includes('irrigation.analytics'), refetchInterval: open0 ? 20_000 : 120_000 });
   const cons = useQuery({ queryKey: ['irr-consumption'], queryFn: api.irrigationConsumption, enabled: live && perms.includes('irrigation.analytics'), refetchInterval: open0 ? 20_000 : 120_000 });
   const autos = useQuery({ queryKey: ['automations'], queryFn: api.automations, enabled: live && perms.includes('automations.view'), retry: false, refetchInterval: 60_000 });
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!open0) return; const i = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(i); }, [open0]); // display clock only, no requests
   if (!snapshot) return null;
   if (!device) return <><PageHeader title={t('nav.garden')} /><p className="muted">{t('garden.noController')}</p></>;
 
-  const s = device.state as { batteryPct?: number | null; countdownMin?: number | null; weatherDelay?: string | null; weatherSwitch?: boolean | null; scheduleEnabled?: boolean | null; flowLpm?: number | null; run?: { startedAt: number | null; totalMin: number | null } | null; conflict?: boolean };
+  const s = device.state as { batteryPct?: number | null; countdownMin?: number | null; weatherDelay?: string | null; weatherSwitch?: boolean | null; scheduleEnabled?: boolean | null; flowLpm?: number | null; totalLiters?: number | null; run?: { startedAt: number | null; totalMin: number | null; waterStart?: number | null } | null; conflict?: boolean };
   const { open, leftMin } = valveOf(device);
   const dead = device.availability !== 'online';
   const stale = Boolean(device.stale);
@@ -189,6 +192,8 @@ export function Garden() {
   const todayUse = cons.data?.days.find((d) => d.day === today);
   const lastRun = hist.data?.runs[0];
   const dayOf = (iso: string) => dayLabel(iso, lang, t);
+  const used = cycleLiters(s.totalLiters, s.run?.waterStart);
+  const spent = open === true ? elapsed(s.run?.startedAt, now, lang === 'ru') : null;
   const lit = (n: number) => `${n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { maximumFractionDigits: 1 })} ${t('unit.l')}`;
 
   return (
@@ -214,7 +219,9 @@ export function Garden() {
             {s.run?.startedAt && <><dt>{t('garden.startedAt')}</dt><dd>{hm(s.run.startedAt)}</dd></>}
             {s.run?.totalMin && <><dt>{t('garden.planned')}</dt><dd>{s.run.totalMin} {t('unit.min')}</dd></>}
             {leftMin != null && <><dt>{t('garden.remaining')}</dt><dd>{leftMin} {t('unit.min')}</dd></>}
-            {s.flowLpm != null && <><dt>{t('garden.flow')}</dt><dd>{s.flowLpm.toFixed(1)} {t('unit.lpm')}</dd></>}
+            {s.flowLpm != null && !dead && <><dt>{t('garden.flowNow')}</dt><dd>{s.flowLpm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {t('unit.lpm')}</dd></>}
+            {used != null && !dead && <><dt>{t('garden.cycleUsed')}</dt><dd>{lit(used)}</dd></>}
+            {spent && !dead && <><dt>{t('garden.duration')}</dt><dd>{spent}</dd></>}
           </dl>
         )}
         {s.conflict && <p className="note">{t('garden.conflict')}</p>}

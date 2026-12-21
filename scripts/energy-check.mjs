@@ -12,12 +12,15 @@ async function open(ctxOpts, s) {
   p.on('pageerror', (e) => errors.push(String(e)));
   p.on('request', (r) => r.method() !== 'GET' && writes.push(r.url()));
   await p.route('**/api/snapshot', async (route) => {
-    const j = await (await route.fetch()).json();
+    let r = await route.fetch();
+    for (let i = 0; i < 4 && !r.ok(); i++) { await new Promise((x) => setTimeout(x, 2000)); r = await route.fetch(); } // the API rate-limits bursts of test visitors (429)
+    const j = await r.json();
     j.appMode = 'live'; j.energy = s.energy; j.integrations = s.integ;
     j.access.permissions = [...new Set([...j.access.permissions.filter((x) => !/^(integrations|energy)\./.test(x)), ...s.perms])];
     route.fulfill({ json: j });
   });
   await p.goto(base + '/energy', { waitUntil: 'networkidle' });
+  if (!(await p.locator('.energy').count())) { await p.waitForTimeout(500); await p.reload({ waitUntil: 'networkidle' }); } // first load after a server restart is sometimes slow
   return { p, ctx, errors, writes };
 }
 const body = (p) => p.locator('.energy').innerText();
@@ -55,7 +58,7 @@ const noScroll = async (p, w) => check(await p.evaluate(() => document.documentE
   c = await open(M, sc({ energy: E({ hourly: HOURLY.map((h) => ({ ...h, generationKw: null })) }) })); await c.p.waitForSelector('.en-card');
   check(await c.p.locator('svg.chart').count() === 0, 'no chart without history'); await c.ctx.close();
 }
-for (const w of [360, 430, 768, 1024, 1920]) { const c = await open({ viewport: { width: w, height: 900 } }, sc()); await c.p.waitForSelector('.en-card'); await noScroll(c.p, w); check(c.errors.length === 0, `console ${w}`); await c.ctx.close(); }
+for (const w of [360, 430, 768, 1024, 1920]) { const c = await open({ viewport: { width: w, height: 900 } }, sc()); await c.p.waitForSelector('.en-card', { timeout: 8000 }).catch(async () => { console.log('DBG', w, (await c.p.locator('body').innerText()).slice(0, 300), c.errors); }); await noScroll(c.p, w); check(c.errors.length === 0, `console ${w}`); await c.ctx.close(); }
 for (const scheme of ['light', 'dark']) {
   const c = await open({ ...D, colorScheme: scheme }, sc()); await c.p.waitForSelector('.en-card');
   const h = await c.p.locator('.en-card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));

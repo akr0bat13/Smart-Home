@@ -1,5 +1,6 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['garden.flowNow', 'Текущий расход', 'Current flow'], ['garden.cycleUsed', 'Израсходовано за полив', 'Used this run'],
   ['energy.solarGen', 'Солнечная генерация', 'Solar generation'], ['energy.power', 'Текущая мощность', 'Current power'],
   ['energy.produced', 'Выработано сегодня', 'Produced today'], ['energy.chartTitle', 'Генерация сегодня', 'Generation today'],
   ['energy.st.ok', 'Станция на связи', 'Station online'], ['energy.st.none', 'Нет подключения', 'Not connected'],

@@ -69,7 +69,7 @@ const baseRows: [string, string, string][] = [
   ['energy.todayKwh', 'Сегодня {n} кВт·ч', 'Today {n} kWh'],
   // garden
   ['garden.testConfig', 'Тестовая конфигурация: зоны и контроллеры ещё не подтверждены', 'Test configuration: zones and controllers are not confirmed yet'],
-  ['garden.running', 'Идёт полив', 'Watering'], ['garden.zones', 'Зоны', 'Zones'], ['garden.duration', 'Длительность', 'Duration'],
+  ['garden.running', 'Идёт полив', 'Watering'], ['garden.zones', 'Зоны', 'Zones'], ['garden.duration', 'Продолжительность', 'Duration'],
   ['garden.remaining', 'Осталось', 'Remaining'], ['garden.run', 'Запустить', 'Start'], ['garden.stop', 'Остановить', 'Stop'],
   ['garden.schedule', 'Полив по расписанию', 'Scheduled watering'], ['garden.startAt', 'Начало', 'Start at'], ['garden.perZone', 'На зону', 'Per zone'],
   ['garden.next', 'Следующий запуск: завтра в {time}', 'Next run: tomorrow at {time}'], ['garden.scheduleOff', 'Расписание выключено', 'Schedule is off'],

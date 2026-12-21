@@ -57,6 +57,21 @@ for (const [o, text, name] of [[{ online: false }, 'Контроллер нед�
     await ctx.close();
   }
 }
+{ // running cycle: measured flow, litres from the counter difference, elapsed time; unprovable values are hidden, never 0
+  const run = async (sc, theme = 'light') => { const c = await page({ ...M, colorScheme: theme }, scenario({ open: true, ...sc })); await c.p.goto(base + '/garden', { waitUntil: 'networkidle' }); await c.p.waitForSelector('.g-control'); return c; };
+  let c = await run({ flow: 5.8, total: 132.4, waterStart: 100 }); let t = await c.p.locator('.g-control').innerText();
+  check(/Текущий расход\s*5,8 л\/мин/.test(t) && /Израсходовано за полив\s*32,4 л/.test(t) && /Продолжительность\s*5 мин 3\d с/.test(t), `running values: ${t.replace(/\n/g, ' ')}`);
+  check(c.writes.length === 0, 'no writes'); await shot(c.p, 'garden-flow-light'); await c.ctx.close();
+  c = await run({ flow: 5.8, total: 132.4, waterStart: 100 }, 'dark'); await shot(c.p, 'garden-flow-dark'); await c.ctx.close();
+  c = await run({ total: 132.4, waterStart: null }); t = await c.p.locator('.g-control').innerText();
+  check(!/Израсходовано|Текущий расход/.test(t), 'no start reading: no litres, no flow'); await c.ctx.close();
+  c = await run({ flow: 0, total: 90, waterStart: 100 }); t = await c.p.locator('.g-control').innerText();
+  check(!/Израсходовано/.test(t) && /Текущий расход\s*0,0/.test(t), 'counter reset hides litres, real zero flow stays'); await c.ctx.close();
+  c = await run({ flow: 5.8, total: 132.4, waterStart: 100, online: false }); t = await c.p.locator('.g-control').innerText();
+  check(!/Израсходовано|Текущий расход/.test(t), 'offline hides measurements'); await c.ctx.close();
+  c = await page({ ...M, colorScheme: 'light' }, scenario({ flow: 5.8, total: 132.4 })); await c.p.goto(base + '/garden', { waitUntil: 'networkidle' }); await c.p.waitForSelector('.g-control');
+  check(!/Израсходовано|Текущий расход/.test(await c.p.locator('.g-control').innerText()), 'idle: no cycle block'); await c.ctx.close();
+}
 { // desktop
   const { p, ctx, errors } = await page({ ...D, colorScheme: 'light' }, scenario());
   await p.goto(base + '/garden', { waitUntil: 'networkidle' }); await p.waitForSelector('.g-control');
