@@ -9,6 +9,8 @@ export interface Db {
   query<T extends Row = Row>(sql: string, params?: unknown[]): Promise<T[]>;
   exec(sql: string): Promise<void>;
   close(): Promise<void>;
+  /** Connection pool numbers (PostgreSQL only). */
+  stats?(): { total: number; idle: number; waiting: number };
 }
 
 /** PostgreSQL when DATABASE_URL is set; otherwise an in-process PGlite (same engine) for local work and tests. */
@@ -19,6 +21,7 @@ export async function openDb(url = process.env.DATABASE_URL): Promise<Db> {
       query: async (sql, params) => (await pool.query(sql, params as unknown[])).rows,
       exec: async (sql) => void (await pool.query(sql)),
       close: () => pool.end(),
+      stats: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
     };
   }
   const lite = new PGlite();

@@ -15,6 +15,7 @@ import { AdapterError } from './adapters/types.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
+import { metrics } from './metrics.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
@@ -104,9 +105,10 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     send('sync', { devices: visible(hub.devices()), meta: hub.meta(), events: events() });
     const onChange = (devices: Device[], meta: unknown) => send('devices', { devices: visible(devices), meta, events: events() });
     hub.on('change', onChange);
+    metrics.sse++;
     const beat = setInterval(() => res.write(': hb\n\n'), 25_000);
     const end = setTimeout(() => res.end(), 10 * 60_000);
-    req.raw.on('close', () => { hub.off('change', onChange); clearInterval(beat); clearTimeout(end); });
+    req.raw.on('close', () => { metrics.sse--; hub.off('change', onChange); clearInterval(beat); clearTimeout(end); });
   });
 
   // Real device commands: allowlisted, per-group switch (LIVE_COMMANDS), RBAC per device, confirmed only by the device's own new state.
