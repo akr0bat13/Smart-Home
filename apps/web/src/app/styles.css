@@ -368,7 +368,9 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
   .rooms-layout { grid-template-columns: 340px minmax(0, 1fr); gap: 24px; }
   .rooms-list.has-sel, .rooms-content:not(.has-sel) { display: grid; }
   .rooms-back { display: none; }
-  .sheet-wrap:has(.sheet.side) { align-items: stretch; justify-items: end; }
+  .sheet-wrap:has(.sheet.side) { align-items: stretch; justify-items: end; pointer-events: none; }
+  .sheet-wrap:has(.sheet.side) .sheet-backdrop { display: none; }
+  .sheet.side { pointer-events: auto; box-shadow: -8px 0 32px rgb(10 20 15 / .14); border-left: 1px solid var(--line); }
   .sheet.side { height: 100dvh; max-height: none; max-width: 420px; border-radius: 24px 0 0 24px; }
 }
 .rooms-content .stack { gap: 0; }

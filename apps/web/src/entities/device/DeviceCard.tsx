@@ -9,7 +9,7 @@ import { type AcState, type FridgeState, type IrrigationState, type WasherState,
 import { DeviceIcon } from './DeviceIcon';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
-export function DeviceCard({ device, starred, onStar }: { device: Device; starred?: boolean; onStar?: () => void }) {
+export function DeviceCard({ device, starred, onStar, hideTitle }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
   const connected = isConnected(device);
@@ -66,7 +66,7 @@ export function DeviceCard({ device, starred, onStar }: { device: Device; starre
     <article className={`device ${connected ? '' : 'device-off'}`}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
-        {link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>}
+        {!hideTitle && (link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>
         {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
         {device.deviceType === 'light' && Boolean(s.on) && (

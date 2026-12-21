@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, LayoutGrid, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import type { Device, Snapshot } from '@smart-home/shared';
 import { DeviceCard } from '../entities/device/DeviceCard';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
-import { isActive } from '../entities/device/model';
+import { type WasherState, isActive, stateOf } from '../entities/device/model';
+import { AllDevicesIcon, NoRoomIcon, roomIcon } from '../entities/room/icon';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
-import { fmtStamp, plural } from '../shared/lib/format';
+import { fmtStamp, hoursMin, plural } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, EmptyState, Pill } from '../shared/ui';
 
@@ -15,7 +16,7 @@ const SECTION: Partial<Record<Device['deviceType'], string>> = {
   ac: '/climate', camera: '/security', door_sensor: '/security', irrigation: '/garden', fridge: '/appliances', washer: '/appliances',
 };
 const ALL = 'all', NONE = 'none';
-const unavailable = (d: Device) => d.availability === 'offline' || Boolean(d.stale);
+const unavailable = (d: Device) => d.availability !== 'online' || Boolean(d.stale);
 const noRoom = (s: Snapshot) => s.devices.filter((d) => !s.rooms.some((r) => r.id === d.roomId));
 
 export function Rooms() {
@@ -38,9 +39,16 @@ export function Rooms() {
   const orphans = noRoom(s);
   const inRoom = (rid: string) => rid === ALL ? s.devices : rid === NONE ? orphans : s.devices.filter((d) => d.roomId === rid);
   const roomName = (rid: string) => rid === ALL ? t('rooms.all') : rid === NONE ? t('rooms.none') : t(s.rooms.find((r) => r.id === rid)?.name ?? 'rooms.notFound');
+  /** Priority: unavailable > running process > switched-on controllable devices > all online. Fridges, hubs and sensors never count as "active". */
   const status = (devs: Device[]) => {
-    const bad = devs.filter(unavailable).length, run = devs.filter(isActive).length;
-    return bad ? { tone: 'warn' as const, text: t('rooms.unavailable', { n: bad }) } : run ? { tone: 'good' as const, text: t('rooms.active', { n: run }) } : { tone: 'neutral' as const, text: devs.length ? t('rooms.calm') : t('rooms.noDevices') };
+    const bad = devs.filter(unavailable).length;
+    if (bad) return { tone: 'warn' as const, text: t(`rooms.offline.${plural(lang, bad, ['one', 'few', 'many'])}`, { n: bad }) };
+    const wash = devs.find((d) => d.deviceType === 'washer' && isActive(d));
+    if (wash) { const m = stateOf<WasherState>(wash).remainingMin; return { tone: 'good' as const, text: m ? t('rooms.washing', { t: hoursMin(m, lang) }) : t('rooms.washingNow') }; }
+    if (devs.some((d) => d.deviceType === 'irrigation' && isActive(d))) return { tone: 'good' as const, text: t('rooms.watering') };
+    const on = devs.filter(isActive).length;
+    if (on) return { tone: 'good' as const, text: t('rooms.on', { n: on }) };
+    return { tone: 'neutral' as const, text: devs.length ? t('rooms.allOnline') : t('rooms.noDevices') };
   };
   const k = q.trim().toLowerCase();
   const roomsShown = s.rooms.filter((r) => !k || t(r.name).toLowerCase().includes(k) || inRoom(r.id).some((d) => found?.includes(d)));
@@ -67,9 +75,9 @@ export function Rooms() {
         </label>
         <p className="muted">{t(`rooms.count.${plural(lang, s.rooms.length, ['one', 'few', 'many'])}`, { n: s.rooms.length })} · {cnt(s.devices.length)}</p>
         {s.rooms.length === 0 && <EmptyState text={t('rooms.emptyList')} />}
-        {roomsShown.map((r) => rowOf(r.id, <LayoutGrid size={20} />, t(r.name), inRoom(r.id)))}
-        {(!k || orphans.some((d) => found?.includes(d))) && orphans.length > 0 && rowOf(NONE, <LayoutGrid size={20} />, t('rooms.none'), orphans)}
-        {!k && rowOf(ALL, <LayoutGrid size={20} />, t('rooms.all'), s.devices)}
+        {roomsShown.map((r) => rowOf(r.id, (() => { const I = roomIcon(r.id, t(r.name)); return <I size={20} />; })(), t(r.name), inRoom(r.id)))}
+        {(!k || orphans.some((d) => found?.includes(d))) && orphans.length > 0 && rowOf(NONE, <NoRoomIcon size={20} />, t('rooms.none'), orphans)}
+        {!k && rowOf(ALL, <AllDevicesIcon size={20} />, t('rooms.all'), s.devices)}
         {found && <>
           <h2 className="muted">{t('rooms.devicesFound')}</h2>
           {found.length === 0 ? <EmptyState text={t('rooms.nothing')} /> : found.map((d) => (
@@ -103,7 +111,7 @@ export function Rooms() {
 
       {opened && (
         <BottomSheet title={t(opened.name)} side onClose={() => setOpen(null)}>
-          <DeviceCard device={opened} starred={favs.includes(opened.id)} onStar={() => setFavs(favs.includes(opened.id) ? favs.filter((x) => x !== opened.id) : [...favs, opened.id])} />
+          <DeviceCard device={opened} hideTitle starred={favs.includes(opened.id)} onStar={() => setFavs(favs.includes(opened.id) ? favs.filter((x) => x !== opened.id) : [...favs, opened.id])} />
           <dl className="facts">
             <dt>{t('rooms.type')}</dt><dd>{t(`dtype.${opened.deviceType}`)}</dd>
             <dt>{t('rooms.room')}</dt><dd>{roomName(s.rooms.some((r) => r.id === opened.roomId) ? opened.roomId : NONE)}</dd>

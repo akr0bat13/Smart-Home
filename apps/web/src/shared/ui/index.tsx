@@ -148,7 +148,7 @@ export function BottomSheet({ title, onClose, children, side }: { title: string;
   return (
     <div className="sheet-wrap">
       <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} onClick={onClose} />
-      <div className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal={!side} aria-label={title}>
         <div className="sheet-head"><h2>{title}</h2><button type="button" className="icon-btn" aria-label={t('sheet.close')} onClick={onClose}>×</button></div>
         {children}
       </div>

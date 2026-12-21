@@ -1,5 +1,13 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['rooms.offline.one', '{n} устройство не на связи', '{n} device offline'],
+  ['rooms.offline.few', '{n} устройства не на связи', '{n} devices offline'],
+  ['rooms.offline.many', '{n} устройств не на связи', '{n} devices offline'],
+  ['rooms.washing', 'Стирка · {t}', 'Washing · {t}'],
+  ['rooms.washingNow', 'Идёт стирка', 'Washing'],
+  ['rooms.watering', 'Идёт полив', 'Watering'],
+  ['rooms.on', 'Включено: {n}', '{n} on'],
+  ['rooms.allOnline', 'Все устройства на связи', 'All devices online'],
   ['rooms.search', 'Комната, устройство или тип', 'Room, device or type'],
   ['rooms.count.one', '{n} комната', '{n} room'],
   ['rooms.count.few', '{n} комнаты', '{n} rooms'],
