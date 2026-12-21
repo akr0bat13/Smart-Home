@@ -23,8 +23,10 @@ def load_protocol(lib):
     for name in ("lifesmart", "lifesmart.core"):
         sys.modules[name] = types.ModuleType(name); sys.modules[name].__path__ = []
     c = types.ModuleType("lifesmart.const"); c.SUBDEVICE_INDEX_KEY = "idx"; sys.modules["lifesmart.const"] = c
-    spec = importlib.util.spec_from_file_location("lifesmart.core.protocol", os.path.join(lib, "core", "protocol.py"))
-    m = importlib.util.module_from_spec(spec); sys.modules[spec.name] = m; spec.loader.exec_module(m)
+    # macOS system Python is 3.9: the library uses `list | bytes` annotations, so defer annotation evaluation
+    src = "from __future__ import annotations\n" + open(os.path.join(lib, "core", "protocol.py"), encoding="utf-8").read()
+    m = types.ModuleType("lifesmart.core.protocol"); sys.modules[m.__name__] = m
+    exec(compile(src, "protocol.py", "exec"), m.__dict__)
     return m
 
 
