@@ -23,17 +23,19 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('washer_set'), param: z.enum(['program', 'temperature', 'spin', 'drying']), value: z.string().min(1).max(60) }),
   z.object({ type: z.literal('washer_delay'), minutes: z.number().int().min(0) }),
   z.object({ type: z.literal('washer_action'), action: z.enum(['start', 'pause', 'stop']) }),
+  z.object({ type: z.literal('ac_target'), value: z.number().int() }),
+  z.object({ type: z.literal('ac_power'), on: z.boolean() }),
 ]);
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay', 'climate.temperature', 'climate.power'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null, ac_target: 'climate.temperature', ac_power: 'climate.power' };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'ac_target' || c.type === 'ac_power' ? 'climate.control' : c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -56,7 +58,8 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
   const irrigation = cmd.type.startsWith('irrigation_');
   const washer = cmd.type.startsWith('washer_');
-  if (device.deviceType !== (irrigation ? 'irrigation' : washer ? 'washer' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
+  const ac = cmd.type.startsWith('ac_');
+  if (device.deviceType !== (irrigation ? 'irrigation' : washer ? 'washer' : ac ? 'ac' : 'fridge')) throw new AdapterError('unsupported', 'command not supported by this device');
   if (device.availability !== 'online' || (device.stale && !irrigation)) throw new AdapterError('not_connected', 'device is offline');
   if (inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
   if (irrigation) {
@@ -81,6 +84,11 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
   if (washer) {
     inFlight.add(device.id);
     try { return await runWasher(hub, cmd as WasherCommand, confirmMs); } finally { inFlight.delete(device.id); }
+  }
+
+  if (cmd.type === 'ac_target' || cmd.type === 'ac_power') {
+    inFlight.add(device.id);
+    try { return await runTclAc(hub, device, cmd, confirmMs); } finally { inFlight.delete(device.id); }
   }
 
   if (cmd.type !== 'fridge_target' && cmd.type !== 'fridge_mode') throw new AdapterError('unsupported', 'command not supported');
@@ -123,4 +131,33 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
   catch (e) { await stop(); throw e; }
   if (!ok) { await stop(); return 'timeout'; }
   return 'confirmed';
+}
+
+/** Temperatures the app ever sends to an air conditioner (the same bounds the control shows); the entity's own limits may narrow them further. */
+export const AC_MIN = 16, AC_MAX = 30;
+
+/**
+ * TCL split AC through the gateway: power and target temperature only (mode, fan and vanes are not enabled).
+ * The device must be online and not stale; a change is confirmed only when the entity itself reports the new value.
+ */
+async function runTclAc(hub: LiveHub, device: Device, cmd: Extract<LiveCommand, { type: 'ac_target' | 'ac_power' }>, confirmMs: number): Promise<CommandStatus> {
+  const client = hub.haClient;
+  if (!client) throw new AdapterError('not_connected', 'gateway not configured');
+  if (device.plannedIntegrationId !== 'tcl') throw new AdapterError('unsupported', 'command not supported by this device');
+  const entityId = device.id.replace(/^homeassistant:/, '');
+  if (!/^climate\.[a-z0-9_]+$/.test(entityId)) throw new AdapterError('unsupported', 'unknown air conditioner');
+  const e = hub.entityList.find((x) => x.entity_id === entityId);
+  if (!e || e.state === 'unavailable' || e.state === 'unknown') throw new AdapterError('not_connected', 'air conditioner is offline');
+  if (cmd.type === 'ac_power') {
+    const isOn = e.state !== 'off';
+    if (isOn === cmd.on) return 'confirmed'; // already there: nothing is sent
+    await client.callService('climate', cmd.on ? 'turn_on' : 'turn_off', { entity_id: entityId });
+    return (await hub.waitFor(entityId, (x) => (cmd.on ? x.state !== 'off' && x.state !== 'unavailable' : x.state === 'off'), confirmMs)) ? 'confirmed' : 'timeout';
+  }
+  const a = e.attributes as { min_temp?: number; max_temp?: number };
+  const min = Math.max(AC_MIN, typeof a.min_temp === 'number' ? a.min_temp : AC_MIN), max = Math.min(AC_MAX, typeof a.max_temp === 'number' ? a.max_temp : AC_MAX);
+  if (cmd.value < min || cmd.value > max) throw new AdapterError('invalid_state', `value must be ${min}..${max}`);
+  if (e.state === 'off') throw new AdapterError('invalid_state', 'air conditioner is off');
+  await client.callService('climate', 'set_temperature', { entity_id: entityId, temperature: cmd.value });
+  return (await hub.waitFor(entityId, (x) => Number((x.attributes as { temperature?: number }).temperature) === cmd.value, confirmMs)) ? 'confirmed' : 'timeout';
 }

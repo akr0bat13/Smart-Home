@@ -119,7 +119,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     const device = hub.devices().find((d) => d.id === id);
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
     if (cmd.type === 'irrigation_start') hub.lastStart = { at: Date.now(), userId: p.userId };
-    const status = await runLiveCommand(hub, device, cmd);
+    const status = await runLiveCommand(hub, device, cmd, cmd.type.startsWith('ac_') ? 25_000 : undefined); // the TCL cloud answers slower than the local gateway
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
 

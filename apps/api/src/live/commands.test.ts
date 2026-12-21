@@ -212,3 +212,63 @@ it('controller automation: weather mode, weather delay and smart irrigation are 
   expect(r.dp).toMatchObject({ weather_switch: true, weather_delay: '48h', switch_enabled: true });
   r.hub.stop();
 }, 20000);
+
+// --- TCL split AC: power and target temperature only
+const acEnt = (state: string, temperature = 26) => ({ entity_id: 'climate.split_ac_climate', state, attributes: { temperature, min_temp: 16, max_temp: 36 }, last_updated: '2026-12-21T07:00:00Z' });
+const beep = { entity_id: 'switch.split_ac_beep_mode_switch', state: 'on', attributes: {}, last_updated: '2026-12-21T07:00:00Z' };
+function acSetup(initial = 'cool', applies = true) {
+  const calls: [string, string, Record<string, unknown>][] = [];
+  const client = {
+    states: async () => [], callService: async (d: string, s: string, data: Record<string, unknown>) => {
+      calls.push([d, s, data]);
+      if (!applies) return;
+      if (s === 'set_temperature') hub.setEntities([acEnt('cool', Number(data.temperature)), beep]);
+      if (s === 'turn_off') hub.setEntities([acEnt('off'), beep]);
+      if (s === 'turn_on') hub.setEntities([acEnt('cool'), beep]);
+    },
+  };
+  const hub = new LiveHub(client as never);
+  hub.setEntities([acEnt(initial), beep]);
+  return { hub, calls, device: hub.devices().find((d) => d.deviceType === 'ac')! };
+}
+
+it('TCL AC: owner switches are off by default, commands are in the allowlist', async () => {
+  const db = { query: async () => [] } as never;
+  const d = await enabledCapabilities(db, 'h', false);
+  expect(d).not.toContain('climate.temperature'); expect(d).not.toContain('climate.power');
+  expect(liveCommandSchema.safeParse({ type: 'ac_target', value: 25 }).success).toBe(true);
+  expect(liveCommandSchema.safeParse({ type: 'ac_mode', value: 'heat' }).success).toBe(false);
+});
+
+it('TCL AC: sets the temperature and confirms only from the entity; limits and off state send nothing', async () => {
+  const { hub, calls, device } = acSetup();
+  expect(await runLiveCommand(hub, device, { type: 'ac_target', value: 25 }, 200)).toBe('confirmed');
+  expect(calls).toEqual([['climate', 'set_temperature', { entity_id: 'climate.split_ac_climate', temperature: 25 }]]);
+  await expect(runLiveCommand(hub, device, { type: 'ac_target', value: 31 }, 200)).rejects.toThrow(/16\.\.30/);
+  await expect(runLiveCommand(hub, device, { type: 'ac_target', value: 10 }, 200)).rejects.toThrow(/16\.\.30/);
+  expect(calls.length).toBe(1);
+  const off = acSetup('off');
+  await expect(runLiveCommand(off.hub, off.device, { type: 'ac_target', value: 25 }, 200)).rejects.toThrow(/is off/);
+  expect(off.calls).toEqual([]);
+});
+
+it('TCL AC: power confirms from the entity, repeating the current state sends nothing, no confirmation is a timeout', async () => {
+  const a = acSetup();
+  expect(await runLiveCommand(a.hub, a.device, { type: 'ac_power', on: true }, 200)).toBe('confirmed'); // already on
+  expect(a.calls).toEqual([]);
+  expect(await runLiveCommand(a.hub, a.device, { type: 'ac_power', on: false }, 200)).toBe('confirmed');
+  expect(a.calls).toEqual([['climate', 'turn_off', { entity_id: 'climate.split_ac_climate' }]]);
+  const silent = acSetup('cool', false);
+  expect(await runLiveCommand(silent.hub, silent.device, { type: 'ac_target', value: 24 }, 200)).toBe('timeout');
+});
+
+it('TCL AC: refuses an offline unit, a stale gateway and a device that is not the TCL one', async () => {
+  const gone = acSetup('unavailable');
+  await expect(runLiveCommand(gone.hub, gone.device, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/offline/);
+  const ok = acSetup();
+  await expect(runLiveCommand(ok.hub, { ...ok.device, stale: true }, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/offline/);
+  await expect(runLiveCommand(ok.hub, { ...ok.device, plannedIntegrationId: 'daikin' as never }, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/not supported/);
+  const fridge = setup(true);
+  await expect(runLiveCommand(fridge.hub, fridge.device, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/not supported/);
+  expect(ok.calls).toEqual([]);
+});
