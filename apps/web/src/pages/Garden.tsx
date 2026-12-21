@@ -162,7 +162,7 @@ export function Garden() {
   const open0 = device ? valveOf(device).open : null;
   const hist = useQuery({ queryKey: ['irr-history'], queryFn: api.irrigationHistory, enabled: live && perms.includes('irrigation.analytics'), refetchInterval: open0 ? 20_000 : 120_000 });
   const cons = useQuery({ queryKey: ['irr-consumption'], queryFn: api.irrigationConsumption, enabled: live && perms.includes('irrigation.analytics'), refetchInterval: open0 ? 20_000 : 120_000 });
-  const autos = useQuery({ queryKey: ['live-automations'], queryFn: api.automations, enabled: live && perms.includes('automations.view'), retry: false, refetchInterval: 60_000 });
+  const autos = useQuery({ queryKey: ['automations'], queryFn: api.automations, enabled: live && perms.includes('automations.view'), retry: false, refetchInterval: 60_000 });
   if (!snapshot) return null;
   if (!device) return <><PageHeader title={t('nav.garden')} /><p className="muted">{t('garden.noController')}</p></>;
 

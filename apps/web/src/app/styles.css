@@ -405,3 +405,24 @@ select:focus-visible, input:focus-visible { border-color: var(--accent); }
 .g-top { gap: 12px; } .g-state { overflow-wrap: anywhere; }
 .g-next .section-head { margin: 0; }
 .garden .section-head h2 { margin: 0; }
+/* Automations */
+.rules { display: grid; gap: 12px; align-content: start; }
+.rules-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .rules-head h1 { margin: 0; flex: 1; min-width: 0; font-size: clamp(26px, 7vw, 34px); }
+.rules-create { flex-basis: 100%; order: 3; }
+.rules-sum { display: grid; grid-template-columns: 1fr 1.4fr; gap: 14px; padding: 16px; }
+.rules-sum > div { display: grid; } .rules-sum > div + div { border-left: 1px solid var(--line); padding-left: 14px; }
+.rules-sum strong { font-size: 30px; line-height: 1.1; }
+.rules-grid { display: grid; gap: 12px; }
+.rule { padding: 14px 16px; display: grid; gap: 10px; }
+.rule-top { display: flex; align-items: center; gap: 12px; }
+.rule-icon { width: 48px; height: 48px; border-radius: 14px; }
+.rule-title { flex: 1; min-width: 0; display: grid; } .rule-title strong { font-size: 19px; overflow-wrap: anywhere; } .st-off { color: var(--muted); }
+.rule-body { display: grid; gap: 6px; } .rule-line { display: flex; gap: 10px; align-items: center; } .rule-line svg { color: var(--muted); flex: none; }
+.rule-next { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; min-height: 36px; }
+.rule-dh { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .rule-dh h1 { margin: 0; flex: 1; min-width: 0; }
+.rf { gap: 12px; } .rf-sec { padding: 16px; display: grid; gap: 12px; } .rf-sec h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.run-row { align-items: flex-start; gap: 12px; }
+.rules .sheet-actions { flex-wrap: wrap; } .rules .sheet-actions .btn { min-width: 140px; }
+@media (min-width: 768px) { .rules-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .rule-editor, .rule-detail { max-width: 720px; } }
+@media (min-width: 1024px) { .rules-create { flex-basis: auto; order: 2; } .rules-journal { order: 1; } .rules-sum { max-width: 520px; } }

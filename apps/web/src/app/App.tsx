@@ -96,7 +96,7 @@ export function App() {
             <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />
             <Route path="/appliances" element={guard('/appliances', 'nav.appliances', <Appliances />)} />
             <Route path="/security" element={guard('/security', 'nav.security', <Security />)} />
-            <Route path="/automations" element={guard('/automations', 'nav.automations', <Automations />)} />
+            <Route path="/automations/*" element={guard('/automations', 'nav.automations', <Automations />)} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/profile" element={<Profile />} />
             <Route path="/settings/members" element={<Members />} />

@@ -92,7 +92,7 @@ export function Home() {
   const [favs] = useFavorites();
   const [sheet, setSheet] = useState<'fav' | 'water' | 'bell' | 'offline' | null>(null);
   const perms = snapshot?.access.permissions ?? [];
-  const autos = useQuery({ queryKey: ['live-automations'], queryFn: api.automations, enabled: perms.includes('automations.view') && snapshot?.appMode === 'live', retry: false, refetchInterval: 60_000 });
+  const autos = useQuery({ queryKey: ['automations'], queryFn: api.automations, enabled: perms.includes('automations.view') && snapshot?.appMode === 'live', retry: false, refetchInterval: 60_000 });
   if (!snapshot) return null;
 
   const { devices } = snapshot;
