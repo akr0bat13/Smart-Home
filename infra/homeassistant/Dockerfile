@@ -7,8 +7,8 @@ RUN apk add --no-cache git \
  && cp -r /tmp/xh/custom_components/xiaomi_home /defaults/custom_components/ \
  && rm -rf /tmp/xh \
  && apk del git
-# Railway mounts a volume at /config; seed it once with a proxy-aware configuration.
-COPY configuration.yaml /defaults/configuration.yaml
+# Railway mounts a volume at /config; start.sh installs the configuration profile chosen by HA_CONFIG_PROFILE.
+COPY configuration.default.yaml configuration.minimal.yaml /defaults/
 COPY start.sh /start.sh
 RUN chmod +x /start.sh
 ENTRYPOINT ["/start.sh"]

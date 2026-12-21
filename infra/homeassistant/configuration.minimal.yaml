@@ -1,0 +1,33 @@
+# Gateway-only profile: what the Smart Home app and the integrations need, nothing else.
+# Measured locally (HA 2026.12.3, no integrations configured): default_config 332 MB RSS, this profile 246 MB.
+# Left out on purpose: bluetooth, usb, dhcp, ssdp, cloud, assist/voice, mobile_app, my, energy, history, logbook, media_source, stream, go2rtc, analytics, alerts.
+# Integrations pull their own dependencies (Xiaomi Home: http, ffmpeg, zeroconf; Tuya: ffmpeg; Open-Meteo: zone).
+homeassistant:
+api:
+websocket_api:
+frontend:
+config:
+auth:
+onboarding:
+persistent_notification:
+zone:
+ffmpeg:
+zeroconf:
+backup:
+system_health:
+
+# Railway terminates TLS in front of Home Assistant.
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 10.0.0.0/8
+    - 100.64.0.0/10
+    - fd12::/16
+
+# Smart Home keeps its own history in PostgreSQL; HA keeps one day.
+recorder:
+  purge_keep_days: 1
+  commit_interval: 60
+
+logger:
+  default: warning
