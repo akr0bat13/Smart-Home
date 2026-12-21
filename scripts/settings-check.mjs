@@ -131,7 +131,7 @@ const noScroll = async (p, w) => check(await p.evaluate(() => document.documentE
   c = await open(M, sc(), '/settings/activity'); await c.p.waitForSelector('.log-row'); await shot(c.p, 'settings-audit'); await c.ctx.close();
   c = await open(M, sc(), '/settings/commands'); await c.p.waitForSelector('[role=switch]'); check(c.writes.length === 0, 'commands: no writes on open'); await shot(c.p, 'settings-commands'); await c.ctx.close();
   c = await open(M, sc({ locked: true }), '/settings/commands'); await c.p.waitForSelector('[role=switch]'); check(await c.p.locator('[role=switch][disabled], [role=switch][aria-disabled=true]').count() === 2, 'emergency lock disables every switch'); await c.ctx.close();
-  c = await open(M, sc(), '/settings/access'); await c.p.waitForSelector('.srow'); check((await rows(c.p)).includes('Участники дома'), 'access menu'); await c.ctx.close();
+  c = await open(M, sc(), '/settings/access'); await c.p.waitForTimeout(500); check(/settings\/members$/.test(c.p.url()), 'old access URL redirects to members'); await c.ctx.close();
 }
 for (const w of [360, 390, 430, 768, 1024, 1440, 1920]) for (const scheme of ['light', 'dark']) { // every screen, no horizontal scroll
   const { p, ctx } = await open({ viewport: { width: w, height: 900 }, colorScheme: scheme }, sc({ conns: [conn('xiaomi', 'auth_required', { error: 'Очень длинное сообщение об ошибке '.repeat(8) })] }), '/settings');
