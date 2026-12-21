@@ -4,7 +4,7 @@ import { base, browser, check, problems } from './mock-live.mjs';
 const LIGHT = 'rgb(245, 246, 247)', DARK = 'rgb(20, 22, 24)', CARD_L = 'rgb(255, 255, 255)', CARD_D = 'rgb(34, 37, 41)';
 const bg = (p) => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const card = (p) => p.evaluate(() => { const c = document.querySelector('.card'); return c && getComputedStyle(c).backgroundColor; });
-const pick = async (p, name) => { await p.goto(base + '/settings', { waitUntil: 'networkidle' }); await p.getByRole('radio', { name }).click(); };
+const pick = async (p, name) => { await p.goto(base + '/settings', { waitUntil: 'networkidle' }); await p.locator('[data-testid=row-theme]').click(); await p.getByRole('radio', { name }).click(); await p.keyboard.press('Escape'); };
 
 for (const os of ['light', 'dark']) {
   const ctx = await browser.newContext({ colorScheme: os, viewport: { width: 390, height: 844 }, locale: 'ru-RU' });

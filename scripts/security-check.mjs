@@ -5,7 +5,7 @@ const door = (id, name, room, o = {}) => ({ id, name, manufacturer: 'LifeSmart',
 const cam = (id, name, room) => ({ ...door(id, name, room), deviceType: 'camera', manufacturer: 'Nomi', model: 'IP Camera', state: {} });
 const sc = (o = {}) => ({ doors: [door('d1', 'Входная дверь', 'living', { state: { open: true } }), door('d2', 'Дверь на террасу', 'living')], cams: [], perms: ['sensors.view', 'cameras.view', 'integrations.view'], ...o });
 async function open(ctxOpts, s, path = '/security') {
-  await new Promise((x) => setTimeout(x, 1500)); // stay under the API rate limit for test visitors
+  await new Promise((x) => setTimeout(x, 3500)); // stay under the API rate limit for test visitors
   const ctx = await browser.newContext({ deviceScaleFactor: 1, locale: 'ru-RU', ...ctxOpts });
   const p = await ctx.newPage();
   const errors = [], writes = [];
