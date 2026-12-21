@@ -17,7 +17,7 @@ const base = z.object({
   onceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   weather: z.boolean(),
 });
-const createBody = base.partial({ days: true, onceDate: true, weather: true }).refine((b) => !!b.onceDate || (b.days?.length ?? 0) > 0, { message: 'days or onceDate required' });
+const createBody = base.partial({ days: true, onceDate: true, weather: true }).extend({ enabled: z.boolean().optional() }).refine((b) => !!b.onceDate || (b.days?.length ?? 0) > 0, { message: 'days or onceDate required' });
 const patchBody = base.partial().extend({ enabled: z.boolean().optional() });
 const settingsBody = z.object({
   past_enabled: z.boolean(), past_hours: z.number().int().min(1).max(72), past_mm: z.number().min(0).max(200),
@@ -25,6 +25,7 @@ const settingsBody = z.object({
   rain_stop_enabled: z.boolean(), weather_max_age_min: z.number().int().min(10).max(720),
 });
 
+type Run = { schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null };
 const COLS = `id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at`;
 
 export function registerScheduleRoutes(app: FastifyInstance, d: {
@@ -34,6 +35,8 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
 }) {
   const { db } = d;
   const live = (req: FastifyRequest, p: Permission) => { const u = d.needUser(req, p); if (u.mode !== 'live') throw new HttpError(409, 'not_live'); return u; };
+  // An automation may not do what its author cannot do by hand.
+  const mayStart = (req: FastifyRequest) => d.needUser(req, 'irrigation.start');
   const idOf = (req: FastifyRequest) => z.object({ id: z.string().uuid() }).parse(req.params).id;
 
   app.get('/api/live/irrigation/schedules', async (req) => {
@@ -50,16 +53,22 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
 
   app.post('/api/live/irrigation/schedules', async (req) => {
     const u = live(req, 'irrigation.schedule.manage');
+    mayStart(req);
     const b = createBody.parse(req.body);
     const id = randomUUID();
-    // New automatic rules always start disabled: the owner switches them on after checking them.
-    await db.query(`insert into irrigation_schedules (id, home_id, name, start_time, minutes, days, once_date, weather, enabled, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,false,$9)`,
-      [id, u.homeId, b.name, b.startTime, b.minutes, b.onceDate ? [] : [...new Set(b.days)].sort(), b.onceDate ?? null, b.weather ?? true, u.userId]);
-    return { id };
+    // "Save switched off" is the default; "save and enable" is an explicit action of the author.
+    const on = b.enabled === true;
+    const days = b.onceDate ? [] : [...new Set(b.days ?? [])].sort();
+    await db.query(`insert into irrigation_schedules (id, home_id, name, start_time, minutes, days, once_date, weather, enabled, enabled_at, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id, u.homeId, b.name, b.startTime, b.minutes, days, b.onceDate ?? null, b.weather ?? true, on, on ? new Date().toISOString() : null, u.userId]);
+    const [row] = await db.query<Schedule>(`select ${COLS} from irrigation_schedules where id = $1`, [id]);
+    const next = row ? nextRun(row, Date.now()) : null;
+    return { id, next: next ? new Date(next).toISOString() : null };
   });
 
   app.patch('/api/live/irrigation/schedules/:id', async (req) => {
     const u = live(req, 'irrigation.schedule.manage');
+    mayStart(req);
     const b = patchBody.parse(req.body);
     const id = idOf(req);
     const [cur] = await db.query<Schedule>(`select ${COLS} from irrigation_schedules where id = $1 and home_id = $2`, [id, u.homeId]);
@@ -89,5 +98,30 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
       on conflict (home_id) do update set past_enabled=excluded.past_enabled, past_hours=excluded.past_hours, past_mm=excluded.past_mm, forecast_enabled=excluded.forecast_enabled, forecast_hours=excluded.forecast_hours, forecast_mm=excluded.forecast_mm, forecast_prob=excluded.forecast_prob, rain_stop_enabled=excluded.rain_stop_enabled, weather_max_age_min=excluded.weather_max_age_min`,
     [u.homeId, s.past_enabled, s.past_hours, s.past_mm, s.forecast_enabled, s.forecast_hours, s.forecast_mm, s.forecast_prob, s.rain_stop_enabled, s.weather_max_age_min]);
     return s;
+  });
+
+  // One list for the Automations section. Irrigation schedules are the only source for now (no second copy of them anywhere).
+  app.get('/api/live/automations', async (req) => {
+    const u = live(req, 'automations.view');
+    let schedules: Schedule[] = [];
+    try { d.needUser(req, 'irrigation.schedule.view'); schedules = await db.query<Schedule>(`select ${COLS} from irrigation_schedules where home_id = $1 order by start_time, name`, [u.homeId]); } catch { /* no right to see irrigation rules */ }
+    const settings = await d.scheduler.settings(u.homeId);
+    const lastRuns = await db.query<Run>(`select r.schedule_id, r.schedule_name, r.planned_for, r.created_at as executed_at, r.result, r.detail, r.minutes,
+        c.started_at as cycle_started, c.duration_sec as cycle_sec, c.liters::float as cycle_liters
+      from irrigation_schedule_runs r left join lateral (select started_at, duration_sec, liters from irrigation_runs x where x.home_id = r.home_id and x.started_at >= r.planned_for and x.started_at < r.planned_for + interval '15 minutes' order by x.started_at limit 1) c on true
+      where r.home_id = $1 order by r.planned_for desc limit 60`, [u.homeId]);
+    const now = Date.now();
+    const automations = schedules.map((s) => {
+      const next = nextRun(s, now);
+      return {
+        id: s.id, kind: 'irrigation_schedule', category: 'garden', name: s.name, device: 'Sprinkler Controller', enabled: s.enabled, source: 'smart_home',
+        trigger: s.once_date ? { type: 'once', date: s.once_date, time: s.start_time } : { type: 'time', days: s.days, time: s.start_time },
+        conditions: s.weather ? [{ type: 'weather', past: settings.past_enabled ? { hours: settings.past_hours, mm: settings.past_mm } : null, forecast: settings.forecast_enabled ? { hours: settings.forecast_hours, mm: settings.forecast_mm, probability: settings.forecast_prob } : null }] : [],
+        action: { type: 'irrigation_start', minutes: s.minutes },
+        next: next ? new Date(next).toISOString() : null,
+        last: lastRuns.find((r) => r.schedule_id === s.id) ?? null,
+      };
+    });
+    return { automations, history: lastRuns, categories: [{ id: 'garden', connected: true }, ...['climate', 'lighting', 'appliances', 'security', 'energy'].map((id) => ({ id, connected: false }))], maxMinutes: MAX_RUN_MIN };
   });
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Device } from '@smart-home/shared';
+import { type Device, type Role, effectivePermissions } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
 import { type Hour, type WeatherNow, pastRain, storeHours } from './weather.js';
 import { MAX_RUN_MIN, enabledCapabilities, globalLock, runLiveCommand } from './commands.js';
@@ -10,7 +10,7 @@ export const GRACE_MS = 3 * 60_000; // a planned run later than this (backend wa
 const RAIN = new Set(['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy', 'hail']);
 export const isRaining = (condition?: string) => !!condition && RAIN.has(condition);
 
-export type Schedule = { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; enabled_at: string | null };
+export type Schedule = { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; enabled_at: string | null; created_by?: string | null };
 export type Settings = { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number };
 export const DEFAULT_SETTINGS: Settings = { past_enabled: true, past_hours: 12, past_mm: 3, forecast_enabled: true, forecast_hours: 3, forecast_mm: 1, forecast_prob: 60, rain_stop_enabled: false, weather_max_age_min: 90 };
 
@@ -35,10 +35,10 @@ export function nextRun(s: Schedule, now: number): number | null {
   return null;
 }
 
-export type Result = 'done' | 'skipped_recent_rain' | 'skipped_forecast' | 'skipped_device_offline' | 'skipped_no_weather' | 'skipped_busy' | 'skipped_owner_off' | 'skipped_unavailable' | 'stopped_rain' | 'error';
+export type Result = 'done' | 'skipped_recent_rain' | 'skipped_forecast' | 'skipped_device_offline' | 'skipped_no_weather' | 'skipped_busy' | 'skipped_owner_off' | 'skipped_unavailable' | 'skipped_no_permission' | 'stopped_rain' | 'error';
 export interface Ctx {
   s: Schedule; set: Settings; planned: number; now: number;
-  ownerAuto: boolean; startEnabled: boolean; locked: boolean;
+  ownerAuto: boolean; startEnabled: boolean; locked: boolean; creatorMayStart: boolean;
   device: { online: boolean; valve: boolean | null; conflict: boolean } | null;
   weather: { fresh: boolean; hourly: Hour[] } | null;
   past: { mm: number | null; hours: number };
@@ -47,6 +47,7 @@ export interface Ctx {
 /** Pure decision for one planned run. Order matters: owner switches, device, other cycles, then weather. */
 export function decide(c: Ctx): { result: Result | 'start'; detail?: string } {
   if (!c.ownerAuto || !c.startEnabled || c.locked) return { result: 'skipped_owner_off', detail: 'auto-run switched off by the owner' };
+  if (!c.creatorMayStart) return { result: 'skipped_no_permission', detail: 'the rule owner no longer has the right to start irrigation' };
   if (c.s.minutes > MAX_RUN_MIN) return { result: 'error', detail: `longer than the ${MAX_RUN_MIN} min limit` };
   if (!c.device || !c.device.online || c.device.valve === null || c.device.conflict) return { result: 'skipped_device_offline' };
   if (c.device.valve) return { result: 'skipped_busy', detail: 'valve already open (manual or Tuya cycle)' };
@@ -82,6 +83,22 @@ export class Scheduler {
     return r ?? DEFAULT_SETTINGS;
   }
 
+  /** A rule may only run what its creator may still do by hand: the account must exist, be active, not expired, and hold irrigation.start. */
+  async creatorMayStart(homeId: string, userId?: string | null): Promise<boolean> {
+    if (!userId) return false;
+    const [m] = await this.db.query<{ role: Role; grants: string[]; denies: string[] }>(`select m.role, m.grants, m.denies from memberships m join users u on u.id = m.user_id
+      where m.user_id = $1 and m.home_id = $2 and u.status = 'active' and (m.expires_at is null or m.expires_at > now())`, [userId, homeId]);
+    return !!m && effectivePermissions(m).has('irrigation.start');
+  }
+
+  private restored = false;
+  /** After a restart, a cycle that a schedule started and that may still be running keeps its rain watch. */
+  private async restore(homeId: string, now: number) {
+    this.restored = true;
+    const [r] = await this.db.query<{ id: string; schedule_name: string; active_until: string }>(`select id, schedule_name, active_until from irrigation_schedule_runs where home_id = $1 and result = 'done' and active_until > $2 order by planned_for desc limit 1`, [homeId, new Date(now).toISOString()]);
+    if (r) this.active = { runId: r.id, homeId, until: Date.parse(r.active_until), name: r.schedule_name };
+  }
+
   async tick(): Promise<void> {
     if (this.busy) return; // one execution at a time
     this.busy = true;
@@ -89,11 +106,12 @@ export class Scheduler {
       const [home] = await this.db.query<{ id: string }>('select id from homes limit 1');
       if (!home) return;
       const now = this.now();
+      if (!this.restored) await this.restore(home.id, now);
       let wx: WeatherNow | null = null;
       const getWx = async () => (wx ??= await this.weather().catch(() => ({ available: false, hourly: [], daily: [] }) as WeatherNow));
       await this.rainWatch(home.id, now, getWx);
       if (now - this.sampledAt > 600_000) { this.sampledAt = now; const w = await getWx(); if (w.available) await storeHours(this.db, home.id, w.hourly, w.current?.condition); } // keeps hourly history for "rain in the last X hours"
-      const list = await this.db.query<Schedule>(`select id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at from irrigation_schedules where home_id = $1 and enabled`, [home.id]);
+      const list = await this.db.query<Schedule>(`select id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at, created_by from irrigation_schedules where home_id = $1 and enabled`, [home.id]);
       for (const s of list) {
         const planned = plannedOn(s, bkkDate(now));
         if (planned === null || now < planned) continue;
@@ -105,7 +123,10 @@ export class Scheduler {
         if (!claimed.length || late) continue; // already handled (restart, parallel tick) or missed: never run late
         const { result, detail } = await this.execute(home.id, s, planned, now, getWx);
         await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [id, result, detail ?? null]);
-        if (result === 'done') this.active = { runId: id, homeId: home.id, until: now + s.minutes * 60_000 + 5 * 60_000, name: s.name };
+        if (result === 'done') {
+          this.active = { runId: id, homeId: home.id, until: now + s.minutes * 60_000 + 5 * 60_000, name: s.name };
+          await this.db.query('update irrigation_schedule_runs set active_until = $2 where id = $1', [id, new Date(this.active.until).toISOString()]);
+        }
         if (s.once_date) await this.db.query('update irrigation_schedules set enabled = false, updated_at = now() where id = $1', [s.id]);
         await this.audit(home.id, s.name, result, detail);
       }
@@ -128,7 +149,7 @@ export class Scheduler {
       weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly } : null;
       if (weather) { await storeHours(this.db, homeId, w.hourly, w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
     }
-    const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), device, weather, past });
+    const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), creatorMayStart: await this.creatorMayStart(homeId, s.created_by), device, weather, past });
     if (verdict.result !== 'start') return { result: verdict.result, detail: verdict.detail };
     if (!d) return { result: 'skipped_device_offline' };
     try {
@@ -144,7 +165,7 @@ export class Scheduler {
     if (!a) return;
     const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
     const open = (d?.state as { zones?: { open: boolean | null }[] } | undefined)?.zones?.[0]?.open;
-    if (now > a.until || open === false) { this.active = null; return; }
+    if (now > a.until || open === false) { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); return; }
     const set = await this.settings(homeId);
     if (!set.rain_stop_enabled || !d) return;
     const w = await getWx();
@@ -155,7 +176,7 @@ export class Scheduler {
     const detail = status === 'confirmed' ? `rain (${w.current?.condition}, weather model)` : `stop ${status}`;
     await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [a.runId, result, detail]);
     await this.audit(homeId, a.name, result, detail);
-    if (status === 'confirmed') this.active = null; // never resumed automatically
+    if (status === 'confirmed') { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); } // never resumed automatically
   }
 
   private audit(homeId: string, name: string, result: string, detail?: string) {

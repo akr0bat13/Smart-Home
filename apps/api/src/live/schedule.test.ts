@@ -15,11 +15,12 @@ it('plans in Asia/Bangkok: Mon/Wed/Fri 07:00, next run skips other days', () => 
   expect(nextRun({ ...sch, days: [], once_date: '2026-12-25' }, bkk('2026-12-21T00:00:00'))).toBe(bkk('2026-12-25T07:00:00'));
 });
 
-const ok: Ctx = { s: sch, set: DEFAULT_SETTINGS, planned: bkk('2026-12-21T07:00:00'), now: bkk('2026-12-21T07:00:10'), ownerAuto: true, startEnabled: true, locked: false,
+const ok: Ctx = { s: sch, set: DEFAULT_SETTINGS, planned: bkk('2026-12-21T07:00:00'), now: bkk('2026-12-21T07:00:10'), ownerAuto: true, startEnabled: true, locked: false, creatorMayStart: true,
   device: { online: true, valve: false, conflict: false }, weather: { fresh: true, hourly: [] }, past: { mm: 0, hours: 12 } };
 it('decide: owner switch, device, busy valve and weather each skip with their own reason', () => {
   expect(decide(ok).result).toBe('start');
   expect(decide({ ...ok, ownerAuto: false }).result).toBe('skipped_owner_off');
+  expect(decide({ ...ok, creatorMayStart: false }).result).toBe('skipped_no_permission');
   expect(decide({ ...ok, locked: true }).result).toBe('skipped_owner_off');
   expect(decide({ ...ok, device: { online: false, valve: null, conflict: false } }).result).toBe('skipped_device_offline');
   expect(decide({ ...ok, device: { online: true, valve: true, conflict: false } }).result).toBe('skipped_busy');
@@ -36,6 +37,7 @@ const PW = 'correct horse battery staple';
 const H = { origin: 'https://app.test', host: 'app.test' };
 let ctx: Awaited<ReturnType<typeof buildApp>>;
 let homeId = '';
+let ownerId = '';
 const sent: { code: string; value: unknown }[][] = [];
 const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
 const valve = (s: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state: s, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
@@ -54,12 +56,13 @@ beforeAll(async () => {
   ctx = await buildApp({ relaxLimits: true, hub });
   await ctx.app.inject({ method: 'POST', url: '/api/auth/setup', payload: { setupToken: 'bootstrap-token-for-tests', email: 'o@example.com', name: 'O', password: PW }, headers: H });
   homeId = (await ctx.db.query<{ id: string }>('select id from homes limit 1'))[0]!.id;
+  ownerId = (await ctx.db.query<{ user_id: string }>("select user_id from memberships where role = 'owner' limit 1"))[0]!.user_id;
   for (const c of ['irrigation.start', 'irrigation.auto']) await ctx.db.query('insert into live_capabilities (home_id, capability, enabled) values ($1,$2,true)', [homeId, c]);
   await hub.pollTuya();
 });
 afterAll(async () => { delete process.env.NODE_ENV; hub.stop(); await ctx.app.close(); });
 
-const addSchedule = (name: string) => ctx.db.query(`insert into irrigation_schedules (home_id, name, start_time, minutes, days, weather, enabled, enabled_at) values ($1,$2,'07:00',2,'{1}',true,true,'2026-12-20T00:00:00Z')`, [homeId, name]);
+const addSchedule = (name: string, creator: string | null = ownerId) => ctx.db.query(`insert into irrigation_schedules (home_id, name, start_time, minutes, days, weather, enabled, enabled_at, created_by) values ($1,$2,'07:00',2,'{1}',true,true,'2026-12-20T00:00:00Z',$3)`, [homeId, name, creator]);
 const results = async () => (await ctx.db.query<{ result: string }>('select result from irrigation_schedule_runs order by created_at')).map((r) => r.result);
 const reset = async () => { sent.length = 0; dp.switch_1 = false; dp.countdown_left = 0; hub.setEntities([valve('closed')]); await ctx.db.query('delete from irrigation_schedule_runs'); await ctx.db.query('delete from irrigation_schedules'); };
 
@@ -99,6 +102,24 @@ it('scheduler: rain forecast and missing weather skip the run; rain during a sch
   wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
   clock += 60_000;
   await s.tick();
+  expect(await results()).toEqual(['stopped_rain']);
+  expect(dp.switch_1).toBe(false);
+}, 30000);
+
+it('scheduler: a rule whose owner lost the right is skipped; a restart keeps the rain watch of a running scheduled cycle', async () => {
+  await reset(); await addSchedule('F', null);
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['skipped_no_permission']);
+  expect(sent).toEqual([]);
+
+  await reset(); await addSchedule('G');
+  wx = { ...wx, current: { ...wx.current!, condition: 'sunny' } };
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['done']);
+  // backend restarts while the valve is open: a new Scheduler restores the context from PostgreSQL
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  clock += 60_000;
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
   expect(await results()).toEqual(['stopped_rain']);
   expect(dp.switch_1).toBe(false);
 }, 30000);
