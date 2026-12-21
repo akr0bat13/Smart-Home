@@ -47,8 +47,9 @@ export function LiveAutomations() {
       </Card>
       <div className="chips" role="radiogroup" aria-label={t('auto.category')}>
         <button type="button" role="radio" aria-checked={cat === 'all'} className="chip" onClick={() => setCat('all')}>{t('auto.cat.all')}</button>
-        {CATS.map((c) => { const on = d?.categories.find((x) => x.id === c)?.connected; return <button key={c} type="button" role="radio" aria-checked={cat === c} className="chip" disabled={!on} title={on ? undefined : t('auto.notConnected')} onClick={() => setCat(c)}>{t(`auto.cat.${c}`)}{on ? '' : ` · ${t('auto.notConnectedShort')}`}</button>; })}
+        {CATS.filter((c) => d?.categories.find((x) => x.id === c)?.connected).map((c) => <button key={c} type="button" role="radio" aria-checked={cat === c} className="chip" onClick={() => setCat(c)}>{t(`auto.cat.${c}`)}</button>)}
       </div>
+      {d && <p className="field-hint">{t('auto.notConnected')}: {CATS.filter((c) => !d.categories.find((x) => x.id === c)?.connected).map((c) => t(`auto.cat.${c}`)).join(', ')}</p>}
       {editing === 'new' && d && <Card title={t('auto.create')}><p className="muted">{t('auto.when')} → {t('auto.if')} → {t('auto.do')}: {t('auto.createHint')}</p><RuleForm max={d.maxMinutes} onDone={() => setEditing(null)} /></Card>}
       {d && list.length === 0 && editing === null && <p className="muted">{t('auto.emptyLive')}</p>}
       <div className="grid grid-2">
