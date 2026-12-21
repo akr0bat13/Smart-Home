@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 
 const base = process.env.BASE_URL ?? 'http://localhost:3111';
 const shots = process.env.SHOTS;
-const widths = [390, 430, 768, 1024, 1440];
+const widths = [360, 390, 430, 768, 1024, 1440];
 const routes = ['/', '/rooms', '/rooms/living', '/climate', '/energy', '/garden', '/appliances', '/security', '/automations', '/settings', '/more'];
 if (shots) mkdirSync(shots, { recursive: true });
 
