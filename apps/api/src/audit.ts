@@ -12,7 +12,7 @@ const ACTIONS: Record<string, string> = {
   'POST /api/security/arm': 'security.arm', 'POST /api/security/disarm': 'security.disarm', 'POST /api/security/siren': 'security.siren',
   'PATCH /api/automations/:id': 'automation.toggle', 'POST /api/automations/:id/run': 'automation.run',
   'PUT /api/integrations/:id/credentials': 'integration.credentials', 'DELETE /api/integrations/:id/credentials': 'integration.remove',
-  'POST /api/live/irrigation/schedules': 'irrigation.schedule.create', 'PATCH /api/live/irrigation/schedules/:id': 'irrigation.schedule.update', 'DELETE /api/live/irrigation/schedules/:id': 'irrigation.schedule.delete', 'PUT /api/live/irrigation/automation-settings': 'irrigation.weather.settings', 'PUT /api/live/home-location': 'home.location.update',
+  'POST /api/live/irrigation/schedules': 'irrigation.schedule.create', 'PATCH /api/live/irrigation/schedules/:id': 'irrigation.schedule.update', 'DELETE /api/live/irrigation/schedules/:id': 'irrigation.schedule.delete', 'PUT /api/live/irrigation/automation-settings': 'irrigation.weather.settings', 'PUT /api/live/home-location': 'home.location.update', 'POST /api/admin/backup': 'backup.export',
   'POST /api/live/devices/:id/commands': 'live.command', 'POST /api/mode': 'mode.switch', 'PUT /api/live/capabilities/:cap': 'live.capability', 'POST /api/demo/reset': 'demo.reset',
   'PATCH /api/members/:id': 'member.update', 'POST /api/members/:id/block': 'member.block', 'POST /api/members/:id/unblock': 'member.unblock',
   'DELETE /api/members/:id': 'member.revoke', 'POST /api/members/:id/reset-link': 'member.resetLink',

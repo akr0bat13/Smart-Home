@@ -16,6 +16,7 @@ import { HaClient } from './integrations/homeassistant.js';
 import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
 import { metrics } from './metrics.js';
+import { registerBackupRoutes } from './backup.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
@@ -158,6 +159,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     if (w.available) void storeHours(db, p.homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition).catch(() => undefined);
     return w;
   });
+  registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
   registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
