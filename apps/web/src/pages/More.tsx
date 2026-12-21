@@ -1,21 +1,22 @@
 import { Link } from 'react-router-dom';
-import { ChevronRight, Settings, ShieldCheck, Snowflake, WashingMachine, Zap } from 'lucide-react';
+import { ChevronRight, Settings, ShieldCheck, Snowflake, Sun, WashingMachine } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { isConnected } from '../entities/device/model';
 import { useHome } from '../shared/api/home';
 import { useSession } from '../shared/api/session';
 import { useT } from '../shared/i18n';
+import { plural } from '../shared/lib/format';
 import { PageHeader } from '../shared/ui';
 
 const sections = [
   { to: '/climate', key: 'nav.climate', Icon: Snowflake, perms: ['climate.view'], types: ['ac'] },
-  { to: '/energy', key: 'nav.energy', Icon: Zap, perms: ['energy.view'], types: [] },
+  { to: '/energy', key: 'nav.energy', Icon: Sun, perms: ['energy.view'], types: [] },
   { to: '/appliances', key: 'nav.appliances', Icon: WashingMachine, perms: ['appliances.view'], types: ['fridge', 'washer'] },
   { to: '/security', key: 'nav.security', Icon: ShieldCheck, perms: ['cameras.view', 'security.view', 'sensors.view'], types: ['camera', 'door_sensor'] },
 ];
 
 export function More() {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { snapshot } = useHome();
   const { user } = useSession();
   const perms = new Set(snapshot?.access.permissions ?? []);
@@ -25,7 +26,7 @@ export function More() {
     if (energy) return snapshot.energy ? t('more.connected') : t('more.notConnected');
     const own: Device[] = snapshot.devices.filter((d) => types.includes(d.deviceType));
     if (own.length === 0) return t('more.notConnected');
-    return own.some((d) => !isConnected(d) && d.availability === 'offline') ? t('more.attention') : t('more.devices', { n: own.length });
+    return own.some((d) => !isConnected(d) && d.availability === 'offline') ? t('more.attention') : t(plural(lang, own.length, ['more.devices.one', 'more.devices.few', 'more.devices.many']), { n: own.length });
   };
   return (
     <>

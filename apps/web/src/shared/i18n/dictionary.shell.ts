@@ -1,7 +1,7 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
   ['nav.rules', 'Правила', 'Rules'], ['nav.homeTab', 'Дом', 'Home'], ['home.title', 'Мой дом', 'My home'],
-  ['home.online', '{n} устройств на связи', '{n} devices online'], ['home.onlinePart', '{n} из {m} на связи', '{n} of {m} online'],
+  ['home.online', 'Все устройства на связи: {n}', 'All {n} devices online'], ['home.offlineList', 'Нет связи', 'Offline'], ['home.noneOffline', 'Все устройства на связи', 'All devices are online'], ['home.onlinePart', '{n} из {m} на связи', '{n} of {m} online'],
   ['home.attention', 'Требует внимания', 'Needs attention'], ['home.now', 'Сейчас', 'Now'], ['home.next', 'Ближайшее', 'Up next'], ['home.all', 'Все', 'All'],
   ['home.edit', 'Изменить', 'Edit'],
   ['home.noFavs', 'Добавьте устройства, которыми пользуетесь чаще всего.', 'Add the devices you use most.'], ['home.addFavs', 'Выбрать устройства', 'Choose devices'],
@@ -20,6 +20,6 @@ export const shellRows: [string, string, string][] = [
   ['home.noNext', 'Нет активных расписаний', 'No active schedules'], ['home.today', 'Сегодня', 'Today'], ['home.tomorrow', 'Завтра', 'Tomorrow'],
   ['home.byWeather', 'По погоде', 'Weather-aware'],
   ['sheet.close', 'Закрыть', 'Close'], ['fav.done', 'Готово', 'Done'], ['fav.up', 'Выше', 'Move up'], ['fav.down', 'Ниже', 'Move down'],
-  ['more.sections', 'Разделы дома', 'Home sections'], ['more.notConnected', 'Не подключено', 'Not connected'], ['more.devices', '{n} устройств', '{n} devices'],
+  ['more.sections', 'Разделы дома', 'Home sections'], ['more.notConnected', 'Не подключено', 'Not connected'], ['more.devices.one', '{n} устройство', '{n} device'], ['more.devices.few', '{n} устройства', '{n} devices'], ['more.devices.many', '{n} устройств', '{n} devices'],
   ['more.attention', 'Требует внимания', 'Needs attention'], ['more.connected', 'Подключено', 'Connected'], ['more.profile', 'Профиль', 'Profile'],
 ];

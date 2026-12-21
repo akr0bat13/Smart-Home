@@ -52,11 +52,11 @@ function Tile({ d }: { d: Device }) {
   const { t, lang } = useT();
   const b = battery(d);
   return (
-    <Link to={linkOf(d)} className={`tile-fav ${isConnected(d) && !d.stale ? '' : 'is-off'}`}>
+    <Link to={linkOf(d)} className={`tile-fav ${!isConnected(d) || d.stale ? 'is-off' : isActive(d) || (d.deviceType === 'irrigation' && lineOf(d, t, lang) === t('home.valveOpen')) ? 'is-on' : ''}`}>
       <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} /></span>
       {b !== null && <span className="tile-batt">{b}%</span>}
       <strong>{t(d.name)}</strong>
-      <span className="muted">{lineOf(d, t, lang)}</span>
+      <span className="tile-val">{lineOf(d, t, lang)}</span>
     </Link>
   );
 }
@@ -122,13 +122,15 @@ export function Home() {
   const { snapshot, stale, act } = useHome();
   const { t, lang } = useT();
   const [favs] = useFavorites();
-  const [sheet, setSheet] = useState<'fav' | 'water' | 'bell' | null>(null);
+  const [sheet, setSheet] = useState<'fav' | 'water' | 'bell' | 'offline' | null>(null);
   const perms = snapshot?.access.permissions ?? [];
   const autos = useQuery({ queryKey: ['live-automations'], queryFn: api.automations, enabled: perms.includes('automations.view') && snapshot?.appMode === 'live', retry: false, refetchInterval: 60_000 });
   if (!snapshot) return null;
 
   const { devices } = snapshot;
-  const online = devices.filter(isConnected).length;
+  const linked = devices.filter((d) => d.availability !== 'not_connected');
+  const offline = linked.filter((d) => d.availability === 'offline');
+  const online = linked.length - offline.length;
   const favorites = favs.map((id) => devices.find((d) => d.id === id)).filter((d): d is Device => !!d);
   const now = devices.filter((d) => isActive(d) && (d.deviceType === 'washer' || d.deviceType === 'irrigation' || d.deviceType === 'ac'));
   const irrigation = devices.find((d) => d.deviceType === 'irrigation');
@@ -150,7 +152,9 @@ export function Home() {
       <header className="home-head">
         <div>
           <h1>{t('home.title')}</h1>
-          {devices.length > 0 && <p className="status-line"><i className={`dot ${online === devices.length ? 'dot-good' : 'dot-warn'}`} />{online === devices.length ? t('home.online', { n: online }) : t('home.onlinePart', { n: online, m: devices.length })}</p>}
+          {linked.length > 0 && (offline.length === 0
+            ? <p className="status-line"><i className="dot dot-good" />{t('home.online', { n: online })}</p>
+            : <button type="button" className="status-line status-btn" onClick={() => setSheet('offline')}><i className="dot dot-warn" />{t('home.onlinePart', { n: online, m: linked.length })}<ChevronRight size={16} /></button>)}
         </div>
         <button type="button" className="icon-btn bell" aria-label={t('home.notifications')} onClick={() => { setSheet('bell'); if (unread.length) void act(api.readNotifications); }}>
           <Bell size={26} strokeWidth={1.6} />{unread.length > 0 && <i className="bell-dot" />}
@@ -159,6 +163,8 @@ export function Home() {
 
       {devices.length === 0 && <EmptyState text={t('home.noDevices')} action={<Link to="/settings/integrations" className="btn">{t('nav.settings')}</Link>} />}
 
+      <div className="home-grid">
+      <div className="home-main">
       {warnings.length > 0 && (
         <section className="card attn" aria-label={t('home.attention')}>
           <span className="eyebrow">{t('home.attention')}</span>
@@ -183,6 +189,8 @@ export function Home() {
           : <div className="fav-grid">{favorites.map((d) => <Tile key={d.id} d={d} />)}</div>}
       </>}
 
+      </div>
+      <aside className="home-side">
       {canWater && (
         <button type="button" className="quick-action" onClick={() => setSheet('water')}>
           <Droplets size={26} strokeWidth={1.6} /><span>{t('home.water')}</span><ChevronRight size={22} />
@@ -200,8 +208,16 @@ export function Home() {
         ) : <EmptyState text={t('home.noNext')} />}
       </>}
 
+      </aside>
+      </div>
+
       {sheet === 'fav' && <FavoritesSheet devices={devices} onClose={() => setSheet(null)} />}
       {sheet === 'water' && irrigation && <WaterSheet device={irrigation} onClose={() => setSheet(null)} />}
+      {sheet === 'offline' && (
+        <BottomSheet title={t('home.offlineList')} onClose={() => setSheet(null)}>
+          <ul className="list">{offline.map((d) => <li key={d.id}><Link to={linkOf(d)} className="list-row" onClick={() => setSheet(null)}><span>{t(d.name)}</span><span className="muted">{t('state.notConnected')}</span></Link></li>)}</ul>
+        </BottomSheet>
+      )}
       {sheet === 'bell' && (
         <BottomSheet title={t('home.notifications')} onClose={() => setSheet(null)}>
           {snapshot.notifications.length === 0 ? <p className="muted">{t('home.noNotifications')}</p> : (

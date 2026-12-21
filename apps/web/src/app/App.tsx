@@ -1,7 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Bot, Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, WashingMachine, Zap, WifiOff } from 'lucide-react';
+import { Droplets, Ellipsis, Home as HomeIcon, LayoutGrid, Settings as SettingsIcon, ShieldCheck, Snowflake, Sun, WashingMachine, Zap, WifiOff } from 'lucide-react';
 import { Appliances } from '../pages/Appliances';
 import { Automations } from '../pages/Automations';
 import { Climate } from '../pages/Climate';
@@ -34,11 +34,11 @@ const side = [
   { to: '/', label: 'nav.home', Icon: HomeIcon, end: true },
   { to: '/rooms', label: 'nav.rooms', Icon: LayoutGrid },
   { to: '/climate', label: 'nav.climate', Icon: Snowflake },
-  { to: '/energy', label: 'nav.energy', Icon: Zap },
+  { to: '/energy', label: 'nav.energy', Icon: Sun },
   { to: '/garden', label: 'nav.garden', Icon: Droplets },
   { to: '/appliances', label: 'nav.appliances', Icon: WashingMachine },
   { to: '/security', label: 'nav.security', Icon: ShieldCheck },
-  { to: '/automations', label: 'nav.automations', Icon: Bot },
+  { to: '/automations', label: 'nav.automations', Icon: Zap },
   { to: '/settings', label: 'nav.settings', Icon: SettingsIcon },
 ];
 /** Phone: five tabs. Everything else lives under "More", which stays active inside its sub-sections. */
