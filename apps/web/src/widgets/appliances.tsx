@@ -135,7 +135,7 @@ function FridgeBody({ device }: { device: Device }) {
   const dead = deviceDead(device);
   const [dr, setDr] = useState<Draft>({});
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<string[] | null>(null);
+  const [results, setResults] = useState<{ text: string; ok: boolean }[] | null>(null);
   const tempOn = on('fridge.temperature') && !dead && !device.isDemo;
   const modeOn = on('fridge.mode') && !dead && !device.isDemo && !!v.modes;
   const zones = [{ z: 'fridge' as const, label: t('fridge.fridge'), now: v.fridge, target: v.fridgeT, r: v.fridgeR }, { z: 'freezer' as const, label: t('fridge.freezer'), now: v.freezer, target: v.freezerT, r: v.freezerR }];
@@ -144,10 +144,11 @@ function FridgeBody({ device }: { device: Device }) {
   const invalid = zones.some((x) => dr[x.z] !== undefined && x.r && !isValidInt(dr[x.z]!, x.r[0], x.r[1]));
   const apply = async () => {
     setBusy(true); setResults(null);
-    const out: string[] = [];
-    for (const x of changed) { const err = await send(device, { type: 'fridge_target', zone: x.z, value: Number(dr[x.z]) }); out.push(`${x.label}: ${err ?? t('live.confirmed')}`); }
-    if (modeChanged) { const err = await send(device, { type: 'fridge_mode', value: dr.mode }); out.push(`${t('live.mode')}: ${err ?? t('live.confirmed')}`); }
-    setResults(out); setDr({}); setBusy(false);
+    const out: { text: string; ok: boolean }[] = [];
+    const left: Draft = { ...dr };
+    for (const x of changed) { const err = await send(device, { type: 'fridge_target', zone: x.z, value: Number(dr[x.z]) }); out.push({ text: `${x.label}: ${err ?? t('live.confirmed')}`, ok: !err }); if (!err) delete left[x.z]; }
+    if (modeChanged) { const err = await send(device, { type: 'fridge_mode', value: dr.mode }); out.push({ text: `${t('live.mode')}: ${err ?? t('live.confirmed')}`, ok: !err }); if (!err) delete left.mode; }
+    setResults(out); setDr(left); setBusy(false); // confirmed changes leave the draft, failed ones stay so only they can be retried
   };
   return (
     <div className="stack">
@@ -166,9 +167,10 @@ function FridgeBody({ device }: { device: Device }) {
           ? <select aria-label={t('live.mode')} value={dr.mode ?? v.mode ?? ''} disabled={busy} onChange={(e) => setDr({ ...dr, mode: e.target.value })}>{v.modes!.map((m) => <option key={m} value={m}>{modeLabel(t, m)}</option>)}</select>
           : <strong>{modeLabel(t, v.mode)}</strong>}</div>
       <dl className="kv">
-        <dt>{t('st.fridgeDoor')}</dt><dd>{t('st.unknown')}{v.doorRaw != null ? ` (${t('st.code')}: ${String(v.doorRaw)})` : ''}</dd>
+        <dt>{t('st.fridgeDoor')}</dt><dd>{t('app.doorUnknown')}</dd>
         <dt>{t('live.fault')}</dt><dd>{faultText(t, v.fault)}</dd>
       </dl>
+      {v.doorRaw != null && <details className="about"><summary>{t('climate.about')}</summary><p className="muted small">{t('st.fridgeDoor')}: {t('st.code')} {String(v.doorRaw)}</p></details>}
       {!tempOn && !device.isDemo && !dead && <p className="field-hint">{t(on('fridge.temperature') ? 'app.noControl' : 'live.off')}</p>}
       {(tempOn || modeOn) && (
         <div className="sheet-actions">
@@ -176,7 +178,8 @@ function FridgeBody({ device }: { device: Device }) {
           <button type="button" className="btn btn-primary btn-lg" disabled={busy || invalid || (!changed.length && !modeChanged)} onClick={() => void apply()}>{busy ? t('app.applying') : t('wl.apply')}</button>
         </div>)}
       {busy && <p className="field-hint" role="status">{t('live.pending')}</p>}
-      {results && <ul className="plain" role="status">{results.map((r) => <li key={r}>{r}</li>)}</ul>}
+      {results && <ul className="plain" role="status">{results.map((r) => <li key={r.text} className={r.ok ? '' : 'st-warn'}>{r.ok ? '✓' : '✕'} {r.text}</li>)}</ul>}
+      {results?.some((r) => !r.ok) && <p className="field-hint">{t('app.retryHint')}</p>}
     </div>
   );
 }

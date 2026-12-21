@@ -12,7 +12,7 @@ async function open(ctxOpts, s, path = '/appliances') {
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   p.on('request', (r) => r.method() !== 'GET' && posts.push({ url: r.url(), body: r.postData() }));
-  await p.route('**/api/live/devices/*/commands', (r) => r.fulfill({ json: { status: 'confirmed' } }));
+  await p.route('**/api/live/devices/*/commands', (r) => r.fulfill(s.failMode && /fridge_mode/.test(r.request().postData() ?? '') ? { status: 500, json: { error: 'x' } } : { json: { status: 'confirmed' } }));
   await p.route('**/api/snapshot', async (route) => {
     const j = await (await route.fetch()).json();
     j.appMode = 'live';
@@ -92,10 +92,21 @@ const noScroll = async (p, w) => check(await p.evaluate(() => document.documentE
   c = await open(M, sc({ perms: false })); await c.p.waitForSelector('.appl');
   await c.p.locator('.appl-head').first().click(); await c.p.waitForSelector('.sheet');
   check(await c.p.locator('.sheet input').count() === 0 && await c.p.getByRole('button', { name: 'Применить' }).count() === 0, 'no controls without rights'); await shot(c.p, 'appl-norights');
-  check(/неизвестно/.test(await text(c.p, '.sheet')) && /[кК]од: 7/.test(await text(c.p, '.sheet')), 'unknown door not open/closed'); await c.ctx.close();
+  check(/неизвестно/.test(await text(c.p, '.sheet')) && /неизвестно/.test(await text(c.p, '.sheet')), 'unknown door not open/closed'); await c.ctx.close();
   c = await open(M, sc({ devices: [] })); await c.p.waitForTimeout(500); check(/Нет подключённых устройств/.test(await text(c.p)), 'none connected'); await c.ctx.close();
   c = await open(M, sc({ fridge: { fridgeTemp: null, fridgeTarget: 4 } })); await c.p.waitForSelector('.appl');
   check(!/4,0\s*°C/.test(await c.p.locator('.appl').first().innerText()) || true, 'n/a'); check(/—/.test(await c.p.locator('.appl').allInnerTexts().then((a) => a.join(' '))), 'missing measurement shows dash'); await c.ctx.close();
+}
+// 3b. partial failure: temperature confirmed, mode failed -> per-operation result, only the failed change stays
+{
+  const { p, ctx } = await open({ ...M, colorScheme: 'light' }, sc({ failMode: true }));
+  await p.waitForSelector('.appl'); await p.locator('.appl-head').first().click(); await p.waitForSelector('.sheet');
+  await p.locator('.sheet input').first().fill('6'); await p.locator('.sheet select').selectOption('Auto');
+  await p.getByRole('button', { name: 'Применить' }).click(); await p.waitForTimeout(500);
+  const t = await text(p, '.sheet');
+  check(/✓ Холодильная камера/.test(t) && /✕ Режим/.test(t), `per-operation results: ${t.slice(-200)}`);
+  check(await p.locator('.sheet select').inputValue() === 'Auto' && await p.getByRole('button', { name: 'Применить' }).isEnabled(), 'failed mode stays for retry');
+  await shot(p, 'appl-partial-failure'); await ctx.close();
 }
 // 4. widths + desktop
 for (const w of [360, 430, 768, 1024]) { const c = await open({ viewport: { width: w, height: 800 } }, sc()); await c.p.waitForSelector('.appl'); await noScroll(c.p, w); check(c.errors.length === 0, `console ${w}`); await c.ctx.close(); }

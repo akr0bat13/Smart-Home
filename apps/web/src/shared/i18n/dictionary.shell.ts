@@ -1,5 +1,14 @@
 /** App shell, Home and More (Botanical design). [key, ru, en] */
 export const shellRows: [string, string, string][] = [
+  ['app.retryHint', 'Неуспешные изменения остались в полях: можно повторить только их', 'Failed changes stay in the fields: you can retry only those'],
+  ['app.doorUnknown', 'Состояние двери неизвестно', 'Door state unknown'],
+  ['climate.byCommand', 'По последней команде', 'By last command'], ['climate.set', 'Задано', 'Set'],
+  ['climate.count.one', '{n} устройство', '{n} device'], ['climate.count.few', '{n} устройства', '{n} devices'], ['climate.count.many', '{n} устройств', '{n} devices'],
+  ['climate.partial', '{a} из {b} на связи', '{a} of {b} online'], ['climate.none', 'Нет климатических устройств', 'No climate devices'],
+  ['climate.offlineHint', 'Нет связи с устройством. Управление недоступно.', 'The device is offline. Control is unavailable.'],
+  ['climate.readOnly', 'У вас нет права управлять климатом', 'You are not allowed to control climate'],
+  ['climate.scheduleNote', 'Простое расписание устройства; правила Автоматизаций настраиваются отдельно.', 'A simple device schedule; Automations rules are configured separately.'],
+  ['climate.about', 'Об устройстве', 'About the device'], ['climate.connection', 'Подключение', 'Connection'],
   ['app.none', 'Нет подключённых устройств', 'No connected devices'],
   ['app.online.one', '{n} устройство на связи', '{n} device online'], ['app.online.few', '{n} устройства на связи', '{n} devices online'], ['app.online.many', '{n} устройств на связи', '{n} devices online'],
   ['app.partial', '{a} из {b} устройств на связи', '{a} of {b} devices online'],
