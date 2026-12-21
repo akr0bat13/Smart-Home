@@ -71,7 +71,7 @@ function RuleList() {
       <header className="rules-head">
         <h1>{t('nav.automations')}</h1>
         <Link to="/automations/journal" className="btn btn-quiet rules-journal"><History size={18} aria-hidden />{t('auto.journalBtn')}</Link>
-        {canManage && <Link to="/automations/new" className="btn btn-primary btn-lg rules-create"><Plus size={20} aria-hidden />{t('auto.createBtn')}</Link>}
+        {canManage && <Link to="/automations/new" className="btn btn-primary rules-create"><Plus size={20} aria-hidden />{t('auto.createBtn')}</Link>}
       </header>
       <AutoRunNotice on={autoOn} />
       {d && (

@@ -136,13 +136,8 @@ export function Rooms() {
 
   function devGrid(list: Device[]) {
     return (
-      <div className="grid grid-2">
-        {list.map((d) => (
-          <div key={d.id} className="stack">
-            <DeviceCard device={d} />
-            <button type="button" className="more-btn" onClick={() => setOpen(d.id)}>{t('rooms.more')}</button>
-          </div>
-        ))}
+      <div className="grid grid-2 room-devs">
+        {list.map((d) => <DeviceCard key={d.id} device={d} onOpen={() => setOpen(d.id)} />)}
       </div>
     );
   }

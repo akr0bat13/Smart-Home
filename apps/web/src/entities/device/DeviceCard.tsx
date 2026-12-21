@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Star } from 'lucide-react';
+import { ChevronRight, Star } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useDeviceCommand } from '../../shared/api/home';
 import { useT } from '../../shared/i18n';
@@ -9,7 +9,7 @@ import { type AcState, type FridgeState, type IrrigationState, type WasherState,
 import { DeviceIcon } from './DeviceIcon';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
-export function DeviceCard({ device, starred, onStar, hideTitle }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean }) {
+export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
   const connected = isConnected(device);
@@ -63,7 +63,8 @@ export function DeviceCard({ device, starred, onStar, hideTitle }: { device: Dev
   }
 
   return (
-    <article className={`device ${connected ? '' : 'device-off'}`}>
+    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''}`}
+      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) onOpen(); } : undefined}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
         {!hideTitle && (link ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
@@ -84,6 +85,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle }: { device: Dev
         </button>
       )}
       {!connected && <Pill tone="off">{t('state.notConnected')}</Pill>}
+      {onOpen && <button type="button" className="device-go" aria-label={`${t(device.name)}: ${t('rooms.more')}`} onClick={onOpen}><ChevronRight size={20} aria-hidden /></button>}
     </article>
   );
 }
