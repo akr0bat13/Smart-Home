@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdapterError } from '../adapters/types.js';
-import { HaClient, HomeAssistantAdapter, mapFridge, mapIrrigation, mapWasher } from './homeassistant.js';
+import { HaClient, HomeAssistantAdapter, mapFridge, mapIrrigation, mapTclClimate, mapWasher } from './homeassistant.js';
 
 const states = [
   { entity_id: 'climate.bedroom', state: 'cool', last_updated: '2026-12-20T00:00:00Z', attributes: { friendly_name: 'AC', temperature: 24, current_temperature: 27.5, fan_mode: 'auto' } },
@@ -65,4 +65,20 @@ it('merges Tuya data points into the irrigation card with litres converted from 
   const s = d!.state as { zones: { remainingSec: number }[]; totalLiters: number; lastRunLiters: number; scheduleEnabled: boolean; countdownMin: number };
   expect(s.zones[0]!.remainingSec).toBe(300);
   expect([s.totalLiters, s.lastRunLiters, s.scheduleEnabled, s.countdownMin]).toEqual([789.253, 75.226, false, 12]);
+});
+
+describe('TCL split AC (read-only mapping)', () => {
+  const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, last_updated: '2026-12-21T17:00:00Z', attributes });
+  const sw = ent('switch.split_ac_beep_mode_switch', 'on');
+  const clim = ent('climate.split_ac_climate', 'cool', { friendly_name: 'Split AC Climate', temperature: 26, current_temperature: 25.8, fan_mode: '2', swing_mode: 'Auto', swing_horizontal_mode: 'Left and right swing', min_temp: 16, max_temp: 36, hvac_modes: ['cool', 'off'], fan_modes: ['Auto', '1', '2'] });
+  it('maps what HA reports, exposes no control capability, ignores climate without TCL siblings', () => {
+    const d = mapTclClimate([clim, sw], new Date('2026-12-21T17:00:00Z'))!;
+    expect(d).toMatchObject({ name: 'Split AC', manufacturer: 'TCL', capabilities: ['room_temp'], availability: 'online', state: { on: true, mode: 'cool', target: 26, roomTemp: 25.8, fan: '2', swingH: 'Left and right swing', tempMax: 36 } });
+    expect(mapTclClimate([clim])).toBeNull();
+    expect(mapTclClimate([ent('climate.bedroom', 'cool'), sw])).toBeNull();
+  });
+  it('off is off, unavailable is offline with no invented state', () => {
+    expect(mapTclClimate([{ ...clim, state: 'off' }, sw])!.state).toMatchObject({ on: false });
+    expect(mapTclClimate([{ ...clim, state: 'unavailable' }, sw])).toMatchObject({ availability: 'offline', stateAccuracy: 'unknown', state: {} });
+  });
 });

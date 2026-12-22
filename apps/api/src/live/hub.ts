@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Device } from '@smart-home/shared';
 import { LifeSmartStore } from './lifesmart-store.js';
-import { HaClient, mapFridge, mapIrrigation, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
+import { HaClient, mapFridge, mapIrrigation, mapTclClimate, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
 
 export interface LiveEvent { id: string; at: string; kind: 'appliance' | 'irrigation'; key: string; level: 'info' | 'warning'; params: Record<string, string>; read: boolean }
 
@@ -28,7 +28,8 @@ export function diffEvents(prev: Device, cur: Device): Omit<LiveEvent, 'id' | 'a
 }
 
 const OFFLINE_STATES = new Set(['unavailable', 'unknown']);
-const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\./;
+// Xiaomi fridge/washer, Tuya sprinkler, weather, and the TCL AC pair (its climate entity plus the TCL-only beep switch used to recognise it)
+const OURS = /_(rd01j2|f35th)_|sprinkler_controller|^weather\.|^climate\.\w+_climate$|^switch\.\w+_beep_mode_switch$/;
 type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unknown; onmessage: unknown; onclose: unknown; onerror: unknown };
 
 /**
@@ -253,7 +254,7 @@ export class LiveHub extends EventEmitter {
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    const ha: Device[] = [mapFridge(all), mapWasher(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
+    const ha: Device[] = [mapFridge(all), mapWasher(all), mapTclClimate(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
     return [...ha, ...this.lifesmart.devices()];
   }

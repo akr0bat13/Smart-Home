@@ -116,3 +116,14 @@ it('replacing the token cuts the old one; revoking cuts the new one', async () =
   expect((await owner('DELETE', '/api/integrations/lifesmart/agent-token')).statusCode).toBe(200);
   expect((await agent(base)).statusCode).toBe(401);
 });
+
+it('TCL (via Home Assistant) and LifeSmart (via the agent) live side by side in one snapshot', async () => {
+  const e = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes, last_updated: new Date().toISOString(), last_changed: new Date().toISOString(), context: { id: 'x' } });
+  hub.setEntities([e('climate.tcl_ac_climate', 'cool', { friendly_name: 'TCL AC Climate', temperature: 24, current_temperature: 27 }), e('switch.tcl_ac_beep_mode_switch', 'off')] as never);
+  await owner('POST', '/api/integrations/lifesmart/agent-token').then((r) => { token = r.json().token; });
+  expect((await agent({ ...base, snapshot: [dev('dc1', '1CUBE Door/Window Sensor', 1)] })).statusCode).toBe(200);
+  const s = await live();
+  expect(s.devices.some((d: { plannedIntegrationId: string }) => d.plannedIntegrationId === 'tcl')).toBe(true);
+  expect(s.devices.some((d: { id: string }) => d.id === 'lifesmart:local:dc1')).toBe(true);
+  expect(s.integrations.map((i: { id: string }) => i.id)).toEqual(expect.arrayContaining(['homeassistant', 'tcl', 'lifesmart']));
+});

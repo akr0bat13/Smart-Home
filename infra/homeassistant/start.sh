@@ -11,4 +11,6 @@ fi
 # The integration always matches the version pinned in the image.
 rm -rf /config/custom_components/xiaomi_home
 cp -r /defaults/custom_components/xiaomi_home /config/custom_components/
+rm -rf /config/custom_components/tcl_home_unofficial
+cp -r /defaults/custom_components/tcl_home_unofficial /config/custom_components/
 exec /init

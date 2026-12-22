@@ -60,3 +60,37 @@ Read: `manifest.json`, open issues list, latest commits (GitHub API through a ca
 5. Report to the owner; only then design commands through `HomeAssistantAdapter` with RBAC, Activity Log and device-confirmed state, and a supervised first command chosen by the owner.
 
 **Rollback.** In HA: remove the TCL integration entry; in the repo revert the Dockerfile commit and redeploy; delete the second TCL account's session/devices in TCL Home if desired. The owner's main TCL Home account is never touched. Stop immediately if login loops (#96-style) to avoid repeated failed logins.
+
+---
+## Update 21.12.2026 (evening): installation approved (read-only, service account)
+- Owner approved the install and a **separate TCL Home service account**, read-only phase (no commands).
+- Upstream has **no release tags**; the image pins commit `fdba4d7` = manifest 3.16.0 (2026-05-22). Network hosts seen in the code: TCL account/cloud endpoints and AWS Cognito/IoT only (cursory read, not a full audit).
+- HA image pinned from `:stable` to `2026.12.3` (the digest `stable` had on 2026-12-21) so the rebuild does not upgrade HA unexpectedly. The running container's exact version was not readable without the HA token; a patch-level difference is possible.
+- Rollback: revert this commit, redeploy HA (volume kept), remove the TCL entry in HA, delete the service account's session.
+
+---
+## Result of stage A, 22.12.2026 (read-only; no command was sent)
+Source: HA diagnostics export from the owner (identifiers not copied here) and a screenshot of the HA device page.
+
+| Parameter | Status | Note |
+|---|---|---|
+| Connection | **Подтверждено** | Thailand region, shared device visible from the service account, online |
+| Power | **Подтверждено** (read) | on at the time of reading |
+| Current temperature | **Подтверждено** (read) | 25.8 °C |
+| Target temperature | **Подтверждено** (read) | 26 °C |
+| Mode | **Подтверждено** (read) | Cool; HA modes auto/cool/dry/fan_only/heat/off |
+| Fan | **Подтверждено** (read) | 7-step scale Auto, 1–6, Turbo; reported 2 |
+| Vanes | **Подтверждено** (read) | vertical and horizontal direction as separate values |
+| Extras (read) | **Подтверждено** | ECO, AI ECO, screen, beep, self-clean, filter alert, error list (empty), outdoor temperature, compressor frequency |
+| Temperature limits | **Требует проверки** | unit reports 16–31, the integration setting says 16–36 → Smart Home does not show a range yet |
+| Model name TAC-BR25CSV | **Требует проверки** | the cloud returns a product type, not the model |
+| Update from the physical remote | **Требует проверки** | needs the owner's remote press; HA polls the cloud every 60 s |
+| Commands | **Не включены** | by design in this stage |
+
+**Smart Home (read-only):** the climate entity is added to the existing live device list from the HA WebSocket cache (no extra request, no new polling). The AC appears in Climate, Rooms, Home, Favorites, Device Details and the Integrations list as "TCL Home". Controls stay disabled because the device has no control capability; the server also refuses writes in Live mode.
+
+## Plan of the first controlled test (needs the owner's approval, nothing is sent before)
+1. **Remote press, read only.** The owner presses temperature +1 on the physical remote and back; we watch the HA entity and Smart Home update (expected within about 60 s).
+2. **First command in HA itself (not Smart Home):** the owner, present at the AC, sets the target temperature 26 → 25 → 26 °C in the HA device page while the AC is running. Success = the AC changes and the entity confirms. Power off/on, mode and fan only after this passes.
+3. **Smart Home control:** allowlisted commands (power, target temperature, mode, fan, vanes), resolved server-side, RBAC `climate.control`, owner toggle in "Реальные команды" (off by default), Activity Log, state confirmed from the gateway before "done", global lock kept. Then one supervised command from the app, chosen by the owner.
+Stop on any login loop, unexpected mode change or error code.
