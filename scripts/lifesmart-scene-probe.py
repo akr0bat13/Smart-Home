@@ -8,14 +8,14 @@ import argparse, asyncio, getpass, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lifesmart_hub import load_protocol
 
-SAFE = lambda s: isinstance(s, str) and 1 <= len(s) <= 40 and s.startswith("SH AC ") and all(c.isalnum() or c in " -_" for c in s)  # only scenes made for this app
+SAFE = lambda s: isinstance(s, str) and 1 <= len(s) <= 40 and s.startswith(("SH AC ", "SH_AC_")) and all(c.isalnum() or c in " -_" for c in s)  # only scenes made for this app
 
 
 async def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--hub", required=True); ap.add_argument("--lib", required=True)
     ap.add_argument("--scene", required=True); ap.add_argument("--port", type=int, default=8888); ap.add_argument("--user", default="admin")
     a = ap.parse_args()
-    if not SAFE(a.scene): sys.exit('Scene name must start with "SH AC " (a scene created for this app).')
+    if not SAFE(a.scene): sys.exit('Scene name must start with "SH AC " or "SH_AC_" (a scene created for this app).')
     if input(f'Send ONE command: run scene "{a.scene}"? You must be next to the air conditioner. Type YES: ') != "YES": sys.exit("Cancelled.")
     password = os.environ.get("LS_LOCAL_PASSWORD") or getpass.getpass("Local hub password (hidden): ")
     proto = load_protocol(a.lib)
