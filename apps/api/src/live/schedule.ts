@@ -169,10 +169,14 @@ export class Scheduler {
       const at = this.now();
       this.hub.lastStart = { at, userId: null };
       const status = await runLiveCommand(this.hub, d, { type: 'irrigation_start', minutes: s.minutes });
-      if (status === 'confirmed') return { result: 'done', detail: [`${s.minutes} min`, verdict.detail].filter(Boolean).join('; ') };
-      const t = this.hub.tuyaStatus; // what the controller reported when the confirmation failed: the evidence the next timeout needs
-      return { result: 'error', detail: `start ${status}; valve ${t?.switch_1 ?? '?'}, countdown_left ${t?.countdown_left ?? '?'}, ${this.now() - at} ms` };
-    } catch (e) { return { result: 'error', detail: e instanceof Error ? e.message.slice(0, 120) : 'failed' }; }
+      if (status === 'confirmed') return { result: 'done', detail: [`${s.minutes} min`, verdict.detail, this.hub.lastStartDiag].filter(Boolean).join('; ') };
+      return { result: 'error', detail: this.hub.lastStartDiag || `start ${status}, ${this.now() - at} ms` }; // the readings at 0/5/20/60 s are the evidence
+    } catch (e) {
+      const m = e instanceof Error ? e.message : 'failed';
+      // someone else (the controller's own schedule, the Tuya app) was faster: not a failure of ours, and never a second cycle on top
+      if (/already running|not closed/.test(m)) return { result: 'skipped_busy', detail: 'уже выполняется полив (возможно встроенное расписание контроллера)' };
+      return { result: 'error', detail: (this.hub.lastStartDiag || m).slice(0, 240) };
+    }
   }
 
   /** Scenario C: rain begins during a cycle this scheduler started. Stop through the normal safe path, confirm, record the reason. */
@@ -181,6 +185,13 @@ export class Scheduler {
     if (!a) return;
     const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
     const open = (d?.state as { zones?: { open: boolean | null }[] } | undefined)?.zones?.[0]?.open;
+    if (now > a.until && open === true && d) { // the device timer should have closed it: close it and say so, never silently
+      let status = 'failed';
+      try { status = await runLiveCommand(this.hub, d, { type: 'irrigation_stop' }); } catch { /* reported below */ }
+      const detail = status === 'confirmed' ? 'клапан был открыт после лимита цикла, закрыт защитной остановкой' : `клапан открыт после лимита цикла, закрытие не подтверждено (${status})`;
+      await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [a.runId, 'error', detail]);
+      await this.audit(homeId, a.name, 'error', detail);
+    }
     if (now > a.until || open === false) { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); return; }
     const set = await this.settings(homeId);
     if (!set.rain_stop_enabled || !d) return;

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { enabledCapabilities, liveCommandSchema, runLiveCommand } from './commands.js';
+import { enabledCapabilities, judgeStart, liveCommandSchema, runLiveCommand, type StartSample } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -68,7 +68,7 @@ it('irrigation: duration is capped, stop is confirmed only when Tuya and the val
   hub.stop();
 });
 
-function irrigationRig(engagesCountdown: boolean) {
+function irrigationRig(engagesCountdown: boolean, flow = false) {
   const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
   const sent: { code: string; value: unknown }[][] = [];
   const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
@@ -79,6 +79,7 @@ function irrigationRig(engagesCountdown: boolean) {
     send: async (c: { code: string; value: unknown }[]) => {
       sent.push(c); for (const x of c) dp[x.code] = x.value;
       if (dp.switch_1 === true && engagesCountdown) dp.countdown_left = dp.countdown_1;
+      if (dp.switch_1 === true && flow) dp.water_current = 1500; // 1.5 l/min
       hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]);
     },
   };
@@ -97,11 +98,12 @@ it('irrigation start: writes duration then opens, confirmed only with the device
   r.hub.stop();
 }, 15000);
 
-it('irrigation start: if the controller countdown does not start, the valve is closed again', async () => {
+it('irrigation start: valve open on both paths but no countdown shown -> stays open under the armed device timer (not an error)', async () => {
   const r = irrigationRig(false);
+  r.hub.armedWaitMs = 1500;
   await r.hub.pollTuya();
-  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 1500)).toBe('timeout');
-  expect(r.dp.switch_1).toBe(false);
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).toBe('confirmed');
+  expect(r.dp.switch_1).toBe(true);
   r.hub.stop();
 }, 40000);
 
@@ -272,3 +274,36 @@ it('TCL AC: refuses an offline unit, a stale gateway and a device that is not th
   await expect(runLiveCommand(fridge.hub, fridge.device, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/not supported/);
   expect(ok.calls).toEqual([]);
 });
+
+const S = (sec: number, valve: boolean | null, flowLpm: number | null, left: number | null): StartSample => ({ sec, valve, flowLpm, left });
+
+it('judgeStart: countdown late, no countdown but water flows, no sign of start, stale/unknown readings', () => {
+  expect(judgeStart([S(0, false, null, null), S(5, true, null, 0)], 5000)).toBe('wait'); // valve open, countdown not yet: keep watching
+  expect(judgeStart([S(5, true, 1.5, 0), S(20, true, 1.5, 0)], 20_000)).toBe('timer_armed'); // flows, no countdown, device timer was armed first
+  expect(judgeStart([S(5, true, null, 0), S(30, true, null, 12)], 30_000)).toBe('timer_live'); // countdown appeared late
+  expect(judgeStart([S(5, false, 0, 0), S(60, false, 0, 0)], 60_000)).toBe('not_started'); // nothing proves a start
+  expect(judgeStart([S(5, null, null, null)], 60_000)).toBe('not_started'); // unknown is never proof
+  expect(judgeStart([], 30_000)).toBe('wait');
+});
+
+it('irrigation start: water flows but the countdown is not shown -> confirmed by the armed device timer, valve left open, readings kept', async () => {
+  const r = irrigationRig(false, true);
+  r.hub.armedWaitMs = 1500;
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).toBe('confirmed');
+  expect(r.dp.switch_1).toBe(true);
+  expect(r.hub.lastStartDiag).toMatch(/device timer.*valve true flow 1.5/);
+  r.hub.stop();
+}, 20000);
+
+it('irrigation start: nothing proves the start -> closed, reason recorded; close that cannot be confirmed is an error', async () => {
+  const r = irrigationRig(false, false);
+  r.hub.startWindowMs = 2000;
+  await r.hub.pollTuya();
+  // valve reported open but no flow and no countdown within the window: only the valve flag, which alone is "started"; so use a controller that never opens
+  const send = r.hub['opts'].tuya!.send!;
+  r.hub['opts'].tuya!.send = async (c) => { if (c.some((x) => x.code === 'switch_1' && x.value === true)) { r.sent.push(c); return; } await send(c); }; // the valve never opens
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).toBe('timeout');
+  expect(r.hub.lastStartDiag).toMatch(/^start timeout; .*valve closed/);
+  r.hub.stop();
+}, 30000);

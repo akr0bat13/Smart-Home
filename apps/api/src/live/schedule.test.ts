@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { buildApp } from '../app.js';
 import { LiveHub } from './hub.js';
 import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn, rainIntensity } from './schedule.js';
@@ -214,3 +215,26 @@ it('a cycle started by a schedule is saved in the irrigation history (the source
   const rows = await ctx.db.query<{ source: string; duration_sec: number }>("select source, duration_sec from irrigation_runs where source = 'schedule'");
   expect(rows).toEqual([{ source: 'schedule', duration_sec: 900 }]);
 });
+
+it('scheduler: a cycle already running (controller schedule or Tuya app) is never overlapped; a valve still open after the cycle limit is closed and reported', async () => {
+  await reset();
+  await addSchedule('C');
+  dp.switch_1 = true; dp.countdown_left = 5; await hub.pollTuya(); // the controller started its own cycle first
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['skipped_busy']);
+  expect(sent).toEqual([]); // no second cycle on top
+
+  await reset();
+  const id = randomUUID();
+  await ctx.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_name, planned_for, result, minutes, active_until) values ($1,$2,'D',now(),'done',2,null)`, [id, homeId]);
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  s['restored'] = true; // the in-memory cycle, not the restart path
+  s.active = { runId: id, homeId, until: clock - 1000, name: 'D' };
+  dp.switch_1 = true; dp.countdown_left = 3; hub.setEntities([valve('open')]); await hub.pollTuya(); // the device timer did not close it
+  await s.tick();
+  expect(dp.switch_1).toBe(false);
+  const [row] = await ctx.db.query<{ result: string; detail: string }>('select result, detail from irrigation_schedule_runs where id = $1', [id]);
+  expect(row).toMatchObject({ result: 'error' });
+  expect(row!.detail).toMatch(/защитной остановкой/);
+  dp.countdown_left = 0;
+}, 30000);

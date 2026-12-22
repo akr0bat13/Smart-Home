@@ -110,9 +110,27 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
   } finally { inFlight.delete(device.id); }
 }
 
+/** What the controller reported at one moment of a start. `flowLpm` is litres per minute from the flow meter. */
+export interface StartSample { sec: number; valve: boolean | null; flowLpm: number | null; left: number | null }
+export const START_WINDOW_MS = 60_000, ARMED_WAIT_MS = 20_000;
+
 /**
- * Start = write the duration, then open. Refused unless the state is known and idle. Confirmed only when the controller reports the valve
- * open WITH its own countdown running; if the countdown never appears the valve is closed again immediately (the device timer is the safeguard).
+ * Pure verdict on a start whose duration (countdown_1) was written and read back BEFORE the valve opened, so the device timer is armed.
+ * water really flows (valve open, flow or countdown seen after the command) = started; started + visible countdown = confirmed at once;
+ * started + armed timer but no visible countdown = confirmed only after ARMED_WAIT_MS (the controller's own timer closes it; the flow alone proves nothing).
+ */
+export function judgeStart(samples: StartSample[], elapsedMs: number, windowMs = START_WINDOW_MS, armedMs = ARMED_WAIT_MS): 'timer_live' | 'timer_armed' | 'wait' | 'not_started' {
+  const started = samples.some((x) => x.valve === true || (x.flowLpm ?? 0) > 0 || (x.left ?? 0) > 0);
+  if (started && samples.some((x) => (x.left ?? 0) > 0)) return 'timer_live';
+  if (started && elapsedMs >= armedMs) return 'timer_armed';
+  return elapsedMs >= windowMs && !started ? 'not_started' : 'wait';
+}
+const fmtSamples = (s: StartSample[]) => s.map((x) => `${x.sec}s valve ${x.valve ?? '?'} flow ${x.flowLpm ?? '?'} left ${x.left ?? '?'}`).join(' | ');
+
+/**
+ * Start = write the duration and read it back (the valve is not touched otherwise), then open and watch up to 60 s of FRESH readings.
+ * Values are kept at 0/5/20/60 s for the journal. Water flowing with the timer armed counts as started; if nothing proves the start,
+ * or the close cannot be confirmed, the result says so and the valve is closed again.
  */
 async function startIrrigation(hub: LiveHub, device: Device, minutes: number, confirmMs: number): Promise<CommandStatus> {
   if (minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
@@ -122,14 +140,37 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
   if (!t || valve !== 'closed') throw new AdapterError('invalid_state', 'valve state is unknown or not closed');
   if (t.switch_1 !== false || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', 'irrigation is already running');
   if (t.child_lock === true) throw new AdapterError('invalid_state', 'child lock is on');
-  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => undefined);
-  // 1) write the duration and read it back; the valve is not touched unless the controller confirms it
+  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => false);
   if (!(await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }], (x) => x.countdown_1 === minutes, confirmMs))) throw new AdapterError('upstream_error', 'duration was not confirmed, valve not opened');
-  // 2) open; confirmed only with the controller's own countdown running, otherwise close again at once
-  let ok: boolean;
-  try { ok = await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => x.switch_1 === true && Number(x.countdown_left) > 0, Math.max(confirmMs, 20_000)); }
-  catch (e) { await stop(); throw e; }
-  if (!ok) { await stop(); return 'timeout'; }
+  const t0 = hub.now(), samples: StartSample[] = [{ sec: 0, valve: false, flowLpm: null, left: null }], marks = [5, 20, 60];
+  // 'open' needs both the Tuya report and the gateway's valve entity; one alone is not proof
+  const take = (x: Record<string, unknown>) => ({ sec: Math.round((hub.now() - t0) / 1000), valve: x.switch_1 === false ? false : x.switch_1 === true && haOpen() ? true : null, flowLpm: typeof x.water_current === 'number' ? x.water_current / 1000 : null, left: typeof x.countdown_left === 'number' ? x.countdown_left : null });
+  const haOpen = () => hub.entityList.find((e) => /^valve\./.test(e.entity_id) && e.entity_id.includes('sprinkler_controller'))?.state === 'open';
+  const all: StartSample[] = [];
+  let verdict: ReturnType<typeof judgeStart> = 'wait';
+  const window = hub.startWindowMs;
+  const fail = async (why: string): Promise<never> => {
+    const closed = await stop();
+    hub.lastStartDiag = `${why}; ${fmtSamples(samples)}${closed ? '; valve closed' : '; CLOSE NOT CONFIRMED'}`;
+    throw new AdapterError('upstream_error', hub.lastStartDiag.slice(0, 200));
+  };
+  try {
+    await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => {
+      const s = take(x); all.push(s);
+      if (marks.length && s.sec >= marks[0]!) { samples.push(s); marks.shift(); }
+      verdict = judgeStart(all, s.sec * 1000, window, hub.armedWaitMs);
+      return verdict !== 'wait';
+    }, window);
+  } catch (e) { await fail(`state unknown (${e instanceof Error ? e.message.slice(0, 60) : 'error'})`); }
+  const last = all[all.length - 1];
+  if (last && samples[samples.length - 1]?.sec !== last.sec) samples.push(last); // the reading that decided the outcome is always kept
+  if (verdict === 'wait' || verdict === 'not_started') { // nothing proved the start (or only the timer is missing): close, with the reason
+    const closed = await stop();
+    hub.lastStartDiag = `start timeout; ${fmtSamples(samples)}${closed ? '; valve closed' : '; CLOSE NOT CONFIRMED'}`;
+    if (!closed) throw new AdapterError('upstream_error', 'start not confirmed and valve close not confirmed');
+    return 'timeout';
+  }
+  hub.lastStartDiag = `${verdict === 'timer_live' ? 'countdown running' : 'controlled by the device timer (countdown not visible)'}; ${fmtSamples(samples)}`;
   return 'confirmed';
 }
 

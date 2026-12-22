@@ -69,11 +69,15 @@ export class LiveHub extends EventEmitter {
   run: { startedAt: number | null; totalMin: number | null; waterStart: number | null } | null = null;
   /** Set by the command route when Smart Home starts a cycle; used to attribute the source only with proof. */
   lastStart: { at: number; userId: string | null } | null = null;
+  /** Controller readings of the latest start (0/5/20/60 s) for the journal; no extra storage, no extra polling outside a start. */
+  lastStartDiag = '';
+  startWindowMs = 60_000;
+  armedWaitMs = 20_000;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
   constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); this.lifesmart.on('change', (d: Device[]) => this.emit('change', this.deviceMeta.apply(d), this.meta())); }
   get configured() { return !!this.client; }
-  private now = () => (this.opts.now ?? Date.now)();
+  now = () => (this.opts.now ?? Date.now)();
 
   // --- REST: first load and fallback ---
   /** Coalesced, rate-limited pull; skipped while the socket delivers events. */
