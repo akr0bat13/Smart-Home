@@ -16,6 +16,7 @@ VERSION = "1"
 SENSORS = ("SL_SC_BG_V1", "SL_SC_BG")
 HEARTBEAT_S, KEEPALIVE_S, RESYNC_S = 60, 60, 6 * 3600
 MAX_QUEUE = 500
+RETRY_S = 30  # first wait before reconnecting to the hub; doubles up to 5 minutes
 
 
 def now_iso():
@@ -123,7 +124,7 @@ class Agent:
             w.close()
 
     async def run(self):
-        delay = 30
+        delay = RETRY_S
         while not self.stop:
             try:
                 print("connecting to the hub..."); started = asyncio.get_event_loop().time()
@@ -133,7 +134,7 @@ class Agent:
             except (ConnectionError, OSError, asyncio.TimeoutError) as e:
                 print(f"hub link lost: {type(e).__name__}")
             self.hub = "down"; self.wake.set()
-            if asyncio.get_event_loop().time() - started > 600: delay = 30
+            if asyncio.get_event_loop().time() - started > 600: delay = RETRY_S
             if self.stop: return
             print(f"retry in {delay}s"); await asyncio.sleep(delay); delay = min(delay * 2, 300)
 
