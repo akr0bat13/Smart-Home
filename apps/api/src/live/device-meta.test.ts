@@ -80,3 +80,13 @@ describe('switch and siren (read-only)', () => {
     expect([...sw, ...si].every((d) => d.capabilities.length === 0)).toBe(true);
   });
 });
+
+it('meta renames a switch channel or siren without a door/window kind and keeps the technical name', async () => {
+  const { ioToDevices } = await import('../integrations/lifesmart-local.js');
+  const m = new DeviceMeta();
+  const now = new Date().toISOString();
+  const [l1] = ioToDevices({ id: 'sw', name: 'Switch', cls: 'SL_SW_CP3_V3', ch: { L1: 1 } }, { online: true, lastContactAt: now }, now);
+  m.set(l1!.id, { name: 'Гостиная', kind: null, roomId: 'living' });
+  const [out] = m.apply([l1!]);
+  expect([out!.name, out!.roomId, out!.state.originalName, 'userKind' in out!.state]).toEqual(['Гостиная', 'living', 'Switch L1', false]);
+});

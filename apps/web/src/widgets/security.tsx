@@ -63,7 +63,7 @@ function History({ device, at }: { device: Device; at: (iso?: string) => string 
   return <><h4>{t('sec.history')}</h4><dl className="kv">{q.data.items.map((e) => <Fragment key={e.id}><dt>{at(e.at)}</dt><dd>{t(`sec.state.${e.kind}`)}</dd></Fragment>)}</dl></>;
 }
 /** Read-only panel: a door sensor reports, it has no power switch and no lock control. */
-function SensorEditor({ device, onClose }: { device: Device; onClose: () => void }) {
+export function DeviceMetaEditor({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t } = useT();
   const { snapshot } = useHome();
   const qc = useQueryClient();
@@ -71,9 +71,10 @@ function SensorEditor({ device, onClose }: { device: Device; onClose: () => void
   const start = { name: device.name, kind: kindOf(device), roomId: device.roomId };
   const [f, setF] = useState(start);
   const [ask, setAsk] = useState(false);
+  const sensor = device.deviceType === 'door_sensor'; // door/window applies to opening sensors only
   const dirty = f.name.trim() !== start.name || f.kind !== start.kind || f.roomId !== start.roomId;
   const save = useMutation({
-    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), kind: f.kind, roomId: f.roomId || null }),
+    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), ...(sensor && { kind: f.kind }), roomId: f.roomId || null }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['snapshot'] }); onClose(); },
   });
   const close = () => (dirty ? setAsk(true) : onClose()); // Android Back and the close button ask first when something is unsaved
@@ -82,8 +83,8 @@ function SensorEditor({ device, onClose }: { device: Device; onClose: () => void
     <BottomSheet title={t('sec.editTitle')} side onClose={close}>
       <label className="field"><span>{t('sec.name')}</span>
         <input value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-      <div className="field"><span>{t('sec.kind')}</span>
-        <Segmented label={t('sec.kind')} value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={kinds.map((k) => ({ value: k, label: t(`sec.kind.${k}`) }))} /></div>
+      {sensor && <div className="field"><span>{t('sec.kind')}</span>
+        <Segmented label={t('sec.kind')} value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={kinds.map((k) => ({ value: k, label: t(`sec.kind.${k}`) }))} /></div>}
       {rooms.length > 0 && <label className="field"><span>{t('sec.room')}</span>
         <select value={f.roomId} onChange={(e) => setF({ ...f, roomId: e.target.value })}>
           <option value="">{t('sec.noRoom')}</option>{rooms.map((r) => <option key={r.id} value={r.id}>{t(r.name)}</option>)}</select></label>}
@@ -129,7 +130,7 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
       <details className="about"><summary>{t('climate.about')}</summary>
         <dl className="kv"><dt>{t('sec.techName')}</dt><dd>{originalNameOf(device)}</dd><dt>{t('rooms.device')}</dt><dd>{[device.manufacturer, device.model].filter(Boolean).join(' ') || '—'}</dd>
           <dt>{t('climate.connection')}</dt><dd>{t(`conn.${device.connectionType}`)}</dd></dl></details>
-    {editing && <SensorEditor device={device} onClose={() => setEditing(false)} />}
+    {editing && <DeviceMetaEditor device={device} onClose={() => setEditing(false)} />}
     </BottomSheet>
   );
 }
