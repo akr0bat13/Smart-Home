@@ -1,7 +1,10 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Star } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
-import { useDeviceCommand } from '../../shared/api/home';
+import { api } from '../../shared/api/client';
+import { useDeviceCommand, useHome, useToast } from '../../shared/api/home';
 import { useT } from '../../shared/i18n';
 import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
 import { Pill, Progress, Toggle } from '../../shared/ui';
@@ -13,6 +16,18 @@ import { kindOf, openKey } from './sensorKind';
 export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
+  const { snapshot } = useHome();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  // A LifeSmart switch channel may be switched only when the owner enabled it, the user holds lighting.control and the state is confirmed.
+  const canSwitch = device.integrationId === 'lifesmart' && device.deviceType === 'light' && snapshot?.appMode === 'live' && snapshot.access.permissions.includes('lighting.control')
+    && (snapshot.liveCommands ?? []).includes('lifesmart.light') && device.availability === 'online' && !device.stale && device.stateAccuracy === 'confirmed';
+  const switchChannel = async (on: boolean) => {
+    setBusy(true);
+    try { await api.liveCommand(device.id, { type: 'light_power', on }); } catch { toast('err.lightNotConfirmed'); }
+    finally { setBusy(false); void qc.invalidateQueries({ queryKey: ['snapshot'] }); }
+  };
   const connected = isConnected(device);
   const s = device.state;
   let line = '';
@@ -22,7 +37,8 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
   switch (device.deviceType) {
     case 'light':
       if (s.readOnly) { // hub-reported channel: shown, never controlled from here
-        line = connected && device.stateAccuracy === 'confirmed' ? t(s.on ? 'state.on' : 'state.off') : t('st.unknown');
+        line = busy ? t('light.working') : connected && device.stateAccuracy === 'confirmed' ? t(s.on ? 'state.on' : 'state.off') : t('st.unknown');
+        if (canSwitch) control = <Toggle label={t(device.name)} checked={Boolean(s.on)} disabled={busy} onChange={(on) => void switchChannel(on)} />;
         break;
       }
       line = s.on ? `${s.brightness}%` : t('state.off');

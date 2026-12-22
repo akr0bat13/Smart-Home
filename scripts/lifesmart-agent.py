@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""LifeSmart home agent (read-only). Reads the hub on the home network and pushes door-sensor changes to Smart Home over outbound HTTPS.
+"""LifeSmart home agent. Reads the hub on the home network and pushes sensor/switch changes to Smart Home over outbound HTTPS.
+It can also switch ONE channel (L1-L3) of the 3-gang switch SL_SW_CP3_V3 when the server asks (long poll, no inbound port); --no-commands keeps it read-only.
 
 Run:  python3 scripts/lifesmart-agent.py --hub 192.168.1.107 --server https://<your-smart-home-host> --lib <path>/custom_components/lifesmart
 Stop: Ctrl+C. Keep the Mac awake meanwhile:  caffeinate -i python3 scripts/lifesmart-agent.py ...
 Secrets are asked once (hidden) or read from LS_LOCAL_PASSWORD / LS_AGENT_TOKEN, kept in memory only, never printed or written.
-The hub password never leaves this machine. Nothing here can send a command to a device. Later it can run unchanged on a home server.
+The hub password never leaves this machine. The only command that can ever be sent is an on/off of a switch channel (fixed whitelist, 30 s lifetime, never replayed). Later it can run unchanged on a home server.
 """
 import argparse, asyncio, getpass, json, os, signal, sys, urllib.error, urllib.request, uuid
 from datetime import datetime, timezone
@@ -17,6 +18,8 @@ SENSORS = ("SL_SC_BG_V1", "SL_SC_BG")
 OTHERS = {"SL_SW_CP3_V3": ("L1", "L2", "L3"), "SL_SW_MJ1_V1": ("P1",)}  # 3-gang switch and siren: their reported channel values, read-only
 HEARTBEAT_S, KEEPALIVE_S, RESYNC_S = 60, 60, 6 * 3600
 MAX_QUEUE = 500
+CMD_TTL_S, CMD_WAIT_S, CMD_CONFIRM_S = 30, 50, 5
+SWITCH_CLS, SWITCH_CH = "SL_SW_CP3_V3", ("L1", "L2", "L3")
 RETRY_S = 30  # first wait before reconnecting to the hub; doubles up to 5 minutes
 
 
@@ -45,6 +48,12 @@ def others_of(eps):
     return out
 
 
+def valid_cmd(c, switches, age_s):
+    """Fixed whitelist: an on/off of a channel of a known 3-gang switch, young enough. Anything else is refused, never executed."""
+    return (isinstance(c, dict) and c.get("dev") in switches and c.get("ch") in SWITCH_CH and isinstance(c.get("on"), bool)
+            and isinstance(c.get("id"), str) and 0 <= age_s <= CMD_TTL_S)
+
+
 def changed_states(old, new):
     """A state that differs from what we last told the server means an event was missed: send a snapshot."""
     return any(old.get(k, {}).get("g") != v["g"] for k, v in new.items()) or set(old) != set(new)
@@ -59,12 +68,54 @@ class Agent:
         self.sent_others, self.pending_others = {}, None
         self.wake = asyncio.Event()
         self.stop = False
+        self.switches, self.vals, self.cmdq, self.valev = set(), {}, asyncio.Queue(), asyncio.Event()  # known switch ids, last channel values, accepted commands
 
     # --- server side
     def _post(self, body):
         req = urllib.request.Request(self.a.server.rstrip("/") + "/api/agent/lifesmart", json.dumps(body).encode(), {"content-type": "application/json", "authorization": "Bearer " + self.token})
         with urllib.request.urlopen(req, timeout=15) as r:
             return json.load(r)
+
+    def _get_commands(self):
+        req = urllib.request.Request(f"{self.a.server.rstrip('/')}/api/agent/lifesmart/commands?session={self.session}&wait={CMD_WAIT_S}", headers={"authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=CMD_WAIT_S + 15) as r:
+            return json.load(r).get("commands", [])
+
+    def _post_result(self, cid, status):
+        req = urllib.request.Request(f"{self.a.server.rstrip('/')}/api/agent/lifesmart/commands/{cid}/result", json.dumps({"status": status}).encode(), {"content-type": "application/json", "authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=15) as r: r.read()
+
+    async def poll_commands(self):
+        """One long poll at a time: the server answers at once when a command exists, otherwise after ~50 s with nothing."""
+        while not self.stop:
+            try:
+                for c in await asyncio.to_thread(self._get_commands):
+                    c["_at"] = asyncio.get_event_loop().time(); await self.cmdq.put(c)
+            except urllib.error.HTTPError as e:
+                if e.code == 401: return
+                await asyncio.sleep(10)
+            except Exception: await asyncio.sleep(10)
+
+    async def exec_loop(self, w, fac):
+        """Runs while the hub link is up: validates, sends one EpSet, confirms by the hub's own new value, reports."""
+        while True:
+            c = await self.cmdq.get()
+            age = asyncio.get_event_loop().time() - c.get("_at", 0)
+            status = "failed"
+            if valid_cmd(c, self.switches, age) and self.hub == "up":
+                want = 1 if c["on"] else 0
+                try:
+                    w.write(fac.build_epset_packet(c["dev"], c["ch"], 0x81 if want else 0x80, want)); await w.drain()
+                    end = asyncio.get_event_loop().time() + CMD_CONFIRM_S
+                    while asyncio.get_event_loop().time() < end and self.vals.get((c["dev"], c["ch"])) != want:
+                        self.valev.clear()
+                        try: await asyncio.wait_for(self.valev.wait(), 0.5)
+                        except asyncio.TimeoutError: pass
+                    if self.vals.get((c["dev"], c["ch"])) == want: status = "confirmed"
+                except Exception as e: print(f"command failed: {type(e).__name__}")
+            else: print("command refused (invalid, stale or hub down)")
+            try: await asyncio.to_thread(self._post_result, c.get("id", ""), status)
+            except Exception: pass
 
     async def flush(self):
         """One message: heartbeat + pending snapshot + queued events. Kept on failure and resent later with the same numbers (the server drops repeats)."""
@@ -103,6 +154,7 @@ class Agent:
     async def hub_session(self):
         r, w = await asyncio.wait_for(asyncio.open_connection(self.a.hub, self.a.port), 5)
         fac, proto, buf = self.proto.LifeSmartPacketFactory("", ""), self.proto.LifeSmartProtocol(), b""
+        execer = None
         try:
             w.write(fac.build_login_packet(self.a.user, self.password)); await w.drain()
 
@@ -120,6 +172,7 @@ class Agent:
             node = ret[4]["base"][1]
             w.write(fac.build_get_config_packet(node)); await w.drain()
             last_sync, quiet = asyncio.get_event_loop().time(), 0
+            execer = asyncio.create_task(self.exec_loop(w, fac)) if not getattr(self.a, "no_commands", False) else None
             while not self.stop:
                 try:
                     m = await msg(KEEPALIVE_S); quiet = 0
@@ -131,14 +184,21 @@ class Agent:
                 eps = (body.get("ret") or {}).get(1, {}).get("eps") if isinstance(body.get("ret"), dict) else None
                 if eps is not None:
                     snap = snapshot_of(eps); oth = others_of(eps)
+                    self.switches = {d for d, o in oth.items() if o["cls"] == SWITCH_CLS}
+                    for d, o in oth.items():
+                        for n, v in o["ch"].items(): self.vals[(d, n)] = v
+                    self.valev.set()
                     if self.hub != "up" or oth != (self.sent_others if self.pending_others is None else self.pending_others): self.pending_others = oth
                     if self.hub != "up" or changed_states(self.sent if self.pending_snapshot is None else self.pending_snapshot, snap) or asyncio.get_event_loop().time() - last_sync > RESYNC_S:
                         self.pending_snapshot, last_sync = snap, asyncio.get_event_loop().time()
                     self.hub = "up"; self.wake.set()
                 for dev, ch, chg in parse_schg(body.get("_schg") or {}):
                     if ch == "G" and "val" in chg and chg["val"] in (0, 1): self.event(dev, chg["val"])
-                    elif ch in ("L1", "L2", "L3", "P1") and "val" in chg: w.write(fac.build_get_config_packet(node)); await w.drain()  # a switch/siren changed: read the full state now
+                    elif ch in ("L1", "L2", "L3", "P1") and "val" in chg:
+                        if chg["val"] in (0, 1): self.vals[(dev, ch)] = chg["val"]; self.valev.set()
+                        w.write(fac.build_get_config_packet(node)); await w.drain()  # a switch/siren changed: read the full state now
         finally:
+            if execer: execer.cancel()
             w.close()
 
     async def run(self):
@@ -163,13 +223,15 @@ def selfcheck():
     s = snapshot_of(eps); assert set(s) == {"d1", "d3"} and s["d1"] == {"id": "d1", "name": "1CUBE", "cls": "SL_SC_BG_V1", "g": 0, "volts": 3.04} and s["d3"]["g"] is None
     sw = {"s": {"cls": "SL_SW_CP3_V3", "name": "Smart Light Switch", "_chd": {"m": {"_chd": {"L1": {"val": 0}, "L2": {"val": 1}, "L3": {"val": 9}, "K": {"val": 1}}}}}, "p": {"cls": "SL_SW_MJ1_V1", "name": "siren!!", "_chd": {"m": {"_chd": {"P1": {"val": 0}}}}}}
     o = others_of(sw); assert o["s"]["ch"] == {"L1": 0, "L2": 1, "L3": None} and o["p"]["ch"] == {"P1": 0} and "K" not in o["s"]["ch"]
+    sw = {"s"}; ok = {"id": "c1", "dev": "s", "ch": "L2", "on": True}
+    assert valid_cmd(ok, sw, 1) and not valid_cmd(ok, sw, 31) and not valid_cmd({**ok, "ch": "P1"}, sw, 1) and not valid_cmd({**ok, "dev": "x"}, sw, 1) and not valid_cmd({**ok, "on": 1}, sw, 1) and not valid_cmd({**ok, "type": "x", "id": 5}, sw, 1)
     print("selfcheck ok")
 
 
 async def main():
     ap = argparse.ArgumentParser(description="LifeSmart home agent (read-only)")
     ap.add_argument("--hub", required=True); ap.add_argument("--server", required=True); ap.add_argument("--lib", required=True)
-    ap.add_argument("--port", type=int, default=8888); ap.add_argument("--user", default="admin")
+    ap.add_argument("--port", type=int, default=8888); ap.add_argument("--user", default="admin"); ap.add_argument("--no-commands", action="store_true", help="read-only: never poll for or run commands")
     a = ap.parse_args()
     if not (a.server.startswith("https://") or a.server.startswith("http://localhost") or a.server.startswith("http://127.0.0.1")): sys.exit("--server must be https://")
     token = os.environ.get("LS_AGENT_TOKEN") or getpass.getpass("Agent token (hidden): ")
@@ -177,11 +239,12 @@ async def main():
     agent = Agent(a, token, password, load_protocol(a.lib))
     loop = asyncio.get_event_loop()
     pump = asyncio.create_task(agent.pump()); runner = asyncio.create_task(agent.run())
-    def halt(): agent.stop = True; runner.cancel(); pump.cancel()
+    poller = None if a.no_commands else asyncio.create_task(agent.poll_commands())
+    def halt(): agent.stop = True; runner.cancel(); pump.cancel(); poller and poller.cancel()
     for sig in (signal.SIGINT, signal.SIGTERM): loop.add_signal_handler(sig, halt)
-    print("agent running; Ctrl+C to stop. Read-only: no command is ever sent to a device.")
+    print("agent running; Ctrl+C to stop. " + ("Read-only (--no-commands)." if a.no_commands else "Only an on/off of a 3-gang switch channel can be sent, only when Smart Home asks and the owner enabled it."))
     await asyncio.wait({runner, pump}, return_when=asyncio.FIRST_COMPLETED)
-    agent.stop = True; runner.cancel(); pump.cancel()
+    agent.stop = True; runner.cancel(); pump.cancel(); poller and poller.cancel()
     agent.hub = "auth" if agent.hub == "auth" else "down"; agent.stop = False; await agent.flush()  # last word: the server learns we left
     print("stopped")
 

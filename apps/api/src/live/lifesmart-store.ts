@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import type { Device } from '@smart-home/shared';
 import { ioToDevices, toDevice, type DoorSensor, type IoDevice } from '../integrations/lifesmart-local.js';
 
@@ -10,7 +11,12 @@ export const AGENT_ALIVE_MS = 150_000;
  * Door sensors as the home agent last reported them. Lives in memory (hydrated from the database at start), so reading it costs nothing.
  * ponytail: one home per deployment, like the Home Assistant hub; per-home maps if several homes are ever served.
  */
+/** A light command waiting for the home agent. Lives in memory only and never longer than its 30 s: nothing is replayed after a restart or a reconnect. */
+export interface LsCmd { id: string; dev: string; ch: string; on: boolean; expiresAt: number; session: string | null; status: 'pending' | 'sent' | 'confirmed' | 'failed' | 'expired' }
+export const CMD_TTL_MS = 30_000, CMD_WAIT_MS = 12_000;
+
 export class LifeSmartStore extends EventEmitter {
+  private cmds = new Map<string, LsCmd>();
   sensors: DoorSensor[] = [];
   io: IoDevice[] = [];
   link: LsLink | null = null;
@@ -36,4 +42,39 @@ export class LifeSmartStore extends EventEmitter {
     this.timer.unref();
   }
   stop() { if (this.timer) clearInterval(this.timer); }
+
+  /** Queue one channel command for the agent that is connected now and wait for its confirmation (the hub's own new value). */
+  async sendLight(dev: string, ch: string, on: boolean, waitMs = CMD_WAIT_MS): Promise<'confirmed' | 'failed' | 'timeout'> {
+    if (!this.online()) throw new Error('agent offline');
+    if ([...this.cmds.values()].some((c) => c.dev === dev && c.ch === ch && (c.status === 'pending' || c.status === 'sent'))) throw new Error('a command for this channel is already running');
+    const c: LsCmd = { id: randomUUID(), dev, ch, on, expiresAt: Date.now() + CMD_TTL_MS, session: this.link?.session ?? null, status: 'pending' };
+    this.cmds.set(c.id, c); this.emit('cmd');
+    const end = Date.now() + waitMs;
+    while (c.status === 'pending' || c.status === 'sent') { if (Date.now() >= end) { c.status = 'expired'; break; } await new Promise((r) => setTimeout(r, 150)); }
+    setTimeout(() => this.cmds.delete(c.id), 60_000).unref();
+    return c.status === 'confirmed' ? 'confirmed' : c.status === 'failed' ? 'failed' : 'timeout';
+  }
+
+  /** Long poll for the agent: pending commands for its own session, delivered once; empty after waitMs. */
+  async take(session: string, waitMs: number): Promise<{ id: string; dev: string; ch: string; on: boolean; expiresAt: number }[]> {
+    const now = () => Date.now();
+    const ready = () => {
+      const out: LsCmd[] = [];
+      for (const c of this.cmds.values()) {
+        if (c.status !== 'pending') continue;
+        if (c.expiresAt <= now() || c.session !== this.link?.session) { c.status = 'expired'; continue; } // the agent reconnected since: a stale command is never executed
+        if (c.session !== session) continue; // meant for another connection
+        c.status = 'sent'; out.push(c);
+      }
+      return out;
+    };
+    let got = ready();
+    if (!got.length && waitMs > 0) {
+      await new Promise<void>((res) => { const t = setTimeout(done, waitMs); function done() { clearTimeout(t); res(); } this.once('cmd', done); });
+      got = ready();
+    }
+    return got.map(({ id, dev, ch, on, expiresAt }) => ({ id, dev, ch, on, expiresAt }));
+  }
+
+  report(id: string, status: 'confirmed' | 'failed') { const c = this.cmds.get(id); if (c && c.status === 'sent') c.status = status; }
 }

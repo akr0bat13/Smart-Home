@@ -90,6 +90,21 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
     return { ok: true, serverTime: now, accepted, changes: history.length };
   });
 
+  // --- the agent's command channel: one long poll (also the only extra request in the waiting state) and one result per command
+  const agentLimit = { rateLimit: { max: d.strict ? 40 : 1e6, timeWindow: '1 minute', keyGenerator: (r: FastifyRequest) => r.headers.authorization ?? r.ip } };
+  app.get('/api/agent/lifesmart/commands', { config: agentLimit }, async (req) => {
+    await agentHome(req);
+    const q = z.object({ session: z.string().min(1).max(64), wait: z.coerce.number().int().min(0).max(50).default(0) }).parse(req.query);
+    return { commands: await store.take(q.session, q.wait * 1000) };
+  });
+  app.post('/api/agent/lifesmart/commands/:id/result', { bodyLimit: 2048, config: agentLimit }, async (req) => {
+    await agentHome(req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const b = z.object({ status: z.enum(['confirmed', 'failed']) }).strict().parse(req.body);
+    store.report(id, b.status);
+    return { ok: true };
+  });
+
   // --- owner: the agent token (shown once, stored as a hash, replaceable, revocable)
   app.get('/api/integrations/lifesmart/agent', async (req) => {
     const u = d.needUser(req, 'integrations.view');

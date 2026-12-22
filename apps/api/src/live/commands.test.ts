@@ -307,3 +307,40 @@ it('irrigation start: nothing proves the start -> closed, reason recorded; close
   expect(r.hub.lastStartDiag).toMatch(/^start timeout; .*valve closed/);
   r.hub.stop();
 }, 30000);
+
+function lightRig(on: 0 | 1 = 0) {
+  const hub = new LiveHub(null);
+  const link = { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up' as const, version: '1', session: 'S1', lastSeq: 0 };
+  hub.lifesmart.set([], link, [{ id: 'sw', name: 'Switch', cls: 'SL_SW_CP3_V3', ch: { L1: on, L2: 1, L3: 0 } }]);
+  return { hub, device: (ch = 'L1') => hub.devices().find((d) => d.id === `lifesmart:local:sw:${ch}`)! };
+}
+
+it('light: delivered once to the agent session, confirmed only by the agent report; a repeat is a no-op; other sessions get nothing', async () => {
+  const r = lightRig(0);
+  const run = runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true });
+  await new Promise((x) => setTimeout(x, 50));
+  expect(await r.hub.lifesmart.take('OTHER', 0)).toEqual([]); // another/old session never receives it
+  const [c] = await r.hub.lifesmart.take('S1', 0);
+  expect(c).toMatchObject({ dev: 'sw', ch: 'L1', on: true });
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // delivered once
+  r.hub.lifesmart.report(c!.id, 'confirmed');
+  expect(await run).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device('L2'), { type: 'light_power', on: true })).toBe('confirmed'); // already on: no command created
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]);
+});
+
+it('light: unconfirmed result, offline agent, unknown value, wrong device and no agent answer are all refused or reported', async () => {
+  const r = lightRig(0);
+  const bad = runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true });
+  await new Promise((x) => setTimeout(x, 50));
+  const [c] = await r.hub.lifesmart.take('S1', 0);
+  r.hub.lifesmart.report(c!.id, 'failed');
+  expect(await bad).toBe('failed');
+  const none = await r.hub.lifesmart.sendLight('sw', 'L3', true, 300); // the agent never takes it
+  expect(none).toBe('timeout');
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // and it is not delivered late
+  await expect(runLiveCommand(r.hub, { ...r.device(), stateAccuracy: 'unknown' }, { type: 'light_power', on: true })).rejects.toThrow(/offline|confirmed/);
+  await expect(runLiveCommand(r.hub, { ...r.device(), deviceType: 'siren' } as never, { type: 'light_power', on: true })).rejects.toThrow(/not supported/);
+  r.hub.lifesmart.set([], { lastContactAt: new Date(Date.now() - 600_000).toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S1', lastSeq: 0 });
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true })).rejects.toThrow();
+});

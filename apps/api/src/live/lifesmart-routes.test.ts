@@ -108,6 +108,21 @@ it('history is for people who may see sensors in live mode; the token never read
   await owner('POST', '/api/mode', { mode: 'live' });
 });
 
+it('command channel: token only, empty by default, bad input refused, and the owner cannot switch a light until the capability is on', async () => {
+  const get = (url: string, headers: object) => ctx.app.inject({ method: 'GET', url, headers: { ...H, ...headers } });
+  expect((await get('/api/agent/lifesmart/commands?session=s1&wait=0', {})).statusCode).toBe(401);
+  expect((await get('/api/agent/lifesmart/commands?session=s1&wait=0', { cookie })).statusCode).toBeGreaterThanOrEqual(400); // a session is not an agent
+  const ok = await get('/api/agent/lifesmart/commands?session=s1&wait=0', { authorization: `Bearer ${token}` });
+  expect(ok.json()).toEqual({ commands: [] });
+  expect((await get('/api/agent/lifesmart/commands?session=s1&wait=999', { authorization: `Bearer ${token}` })).statusCode).toBe(400);
+  const res = (b: object, id = '00000000-0000-4000-8000-000000000000') => ctx.app.inject({ method: 'POST', url: `/api/agent/lifesmart/commands/${id}/result`, payload: b, headers: { ...H, authorization: `Bearer ${token}` } });
+  expect((await res({ status: 'confirmed' })).statusCode).toBe(200); // unknown id: ignored
+  expect((await res({ status: 'hacked' })).statusCode).toBe(400);
+  expect((await res({ status: 'confirmed', extra: 1 })).statusCode).toBe(400);
+  const sw = (await live()).devices.find((d: { id: string }) => d.id.endsWith(':L1'));
+  if (sw) expect((await owner('POST', `/api/live/devices/${encodeURIComponent(sw.id)}/commands`, { type: 'light_power', on: true })).statusCode).toBe(403);
+});
+
 it('replacing the token cuts the old one; revoking cuts the new one', async () => {
   const old = token;
   token = (await owner('POST', '/api/integrations/lifesmart/agent-token')).json().token;
