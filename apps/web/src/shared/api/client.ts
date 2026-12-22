@@ -68,6 +68,7 @@ export const api = {
   memberResetLink: (id: string) => request<{ token: string; expiresInMinutes: number }>(`/members/${id}/reset-link`, 'POST', {}),
   memberSessions: (id: string) => request<SessionRow[]>(`/members/${id}/sessions`),
   integrations: () => request<{ encryptionReady: boolean; items: ProviderConnection[] }>('/integrations'),
+  patchDeviceMeta: (id: string, b: { name?: string | null; kind?: 'door' | 'window' | 'unassigned' | null; roomId?: string | null }) => request<{ ok: true }>(`/live/devices/${encodeURIComponent(id)}/meta`, 'PATCH', b),
   lsAgent: () => request<LsAgent>('/integrations/lifesmart/agent'),
   lsAgentToken: () => request<{ token: string }>('/integrations/lifesmart/agent-token', 'POST', {}),
   lsAgentRevoke: () => request<unknown>('/integrations/lifesmart/agent-token', 'DELETE'),

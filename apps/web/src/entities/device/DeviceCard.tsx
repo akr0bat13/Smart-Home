@@ -7,6 +7,7 @@ import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
 import { Pill, Progress, Toggle } from '../../shared/ui';
 import { type AcState, type FridgeState, type IrrigationState, type WasherState, isConnected, statusKey, stateOf } from './model';
 import { DeviceIcon } from './DeviceIcon';
+import { kindOf, openKey } from './sensorKind';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
 export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
@@ -35,7 +36,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
       link = '/security';
       break;
     case 'door_sensor':
-      line = s.open ? t('security.open') : t('security.closed');
+      line = t(openKey(kindOf(device), !!s.open));
       link = '/security';
       break;
     case 'irrigation': {

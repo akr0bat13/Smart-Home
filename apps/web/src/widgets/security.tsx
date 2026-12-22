@@ -1,13 +1,15 @@
 import { Fragment } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../shared/api/client';
-import { ChevronRight, DoorClosed, DoorOpen, Video, VideoOff } from 'lucide-react';
+import { useState } from 'react';
+import { AppWindow, ChevronRight, DoorClosed, DoorOpen, Magnet, PanelTopOpen, Pencil, Video, VideoOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
-import { BottomSheet } from '../shared/ui';
+import { type SensorKind, kindOf, openKey, originalNameOf } from '../entities/device/sensorKind';
+import { BottomSheet, Segmented } from '../shared/ui';
 
 export type Door = 'error' | 'offline' | 'stale' | 'unknown' | 'open' | 'closed';
 const batteryOf = (d: Device) => { const b = (d.state as { batteryPct?: unknown }).batteryPct; return typeof b === 'number' ? b : null; };
@@ -25,8 +27,6 @@ export function doorOf(d: Device): Door {
 const lastKnown = (d: Device) => { const o = (d.state as { open?: unknown }).open; return typeof o === 'boolean' ? o : null; };
 const LOW = 20;
 export const lowBattery = (d: Device) => { const b = batteryOf(d); return b !== null && b <= LOW; };
-const RANK: Record<Door, number> = { error: 0, offline: 1, stale: 1, unknown: 1, open: 2, closed: 3 };
-export const sortDoors = (list: Device[]) => list.map((d, i) => ({ d, i })).sort((a, b) => RANK[doorOf(a.d)] - RANK[doorOf(b.d)] || a.i - b.i).map((x) => x.d);
 
 export function useRoom(d: Device) {
   const { snapshot } = useHome(); const { t } = useT();
@@ -38,15 +38,15 @@ export function useRoom(d: Device) {
 export function DoorText({ device }: { device: Device }) {
   const { t } = useT();
   const s = doorOf(device); const last = lastKnown(device);
-  const tail = last === null ? '' : ` · ${t('sec.lastState', { s: t(last ? 'sec.state.open' : 'sec.state.closed').toLowerCase() })}`;
-  const text = s === 'error' ? `${t('sec.error')}: ${errorOf(device)}` : s === 'offline' ? `${t('wl.phase.offline')}${tail}` : s === 'stale' ? `${t('app.stale')}${tail}` : s === 'unknown' ? t('sec.unknown') : t(`sec.state.${s}`);
+  const kind = kindOf(device); const tail = last === null ? '' : ` · ${t('sec.lastState', { s: t(openKey(kind, last)).toLowerCase() })}`;
+  const text = s === 'error' ? `${t('sec.error')}: ${errorOf(device)}` : s === 'offline' ? `${t('wl.phase.offline')}${tail}` : s === 'stale' ? `${t('app.stale')}${tail}` : s === 'unknown' ? t('sec.unknown') : t(openKey(kind, s === 'open'));
   return <span className={`door-text door-${s}`}>{text}{lowBattery(device) && s !== 'error' ? ` · ${t('sec.lowBattery')}` : ''}</span>;
 }
 
 export function DoorSensorCard({ device, onOpen }: { device: Device; onOpen: () => void }) {
   const { t } = useT();
   const s = doorOf(device); const room = useRoom(device);
-  const Icon = s === 'open' ? DoorOpen : DoorClosed;
+  const kind = kindOf(device); const Icon = kind === 'window' ? (s === 'open' ? PanelTopOpen : AppWindow) : kind === 'unassigned' ? Magnet : s === 'open' ? DoorOpen : DoorClosed;
   return (
     <button type="button" className={`card sensor door-${s}`} onClick={onOpen} aria-label={`${t(device.name)}: ${t('rooms.more')}`}>
       <span className="sensor-icon"><Icon size={30} aria-hidden /></span>
@@ -63,9 +63,51 @@ function History({ device, at }: { device: Device; at: (iso?: string) => string 
   return <><h4>{t('sec.history')}</h4><dl className="kv">{q.data.items.map((e) => <Fragment key={e.id}><dt>{at(e.at)}</dt><dd>{t(`sec.state.${e.kind}`)}</dd></Fragment>)}</dl></>;
 }
 /** Read-only panel: a door sensor reports, it has no power switch and no lock control. */
+function SensorEditor({ device, onClose }: { device: Device; onClose: () => void }) {
+  const { t } = useT();
+  const { snapshot } = useHome();
+  const qc = useQueryClient();
+  const rooms = snapshot?.roomOptions ?? [];
+  const start = { name: device.name, kind: kindOf(device), roomId: device.roomId };
+  const [f, setF] = useState(start);
+  const [ask, setAsk] = useState(false);
+  const dirty = f.name.trim() !== start.name || f.kind !== start.kind || f.roomId !== start.roomId;
+  const save = useMutation({
+    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), kind: f.kind, roomId: f.roomId || null }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['snapshot'] }); onClose(); },
+  });
+  const close = () => (dirty ? setAsk(true) : onClose()); // Android Back and the close button ask first when something is unsaved
+  const kinds: SensorKind[] = ['door', 'window', 'unassigned'];
+  return (
+    <BottomSheet title={t('sec.editTitle')} side onClose={close}>
+      <label className="field"><span>{t('sec.name')}</span>
+        <input value={f.name} maxLength={60} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <div className="field"><span>{t('sec.kind')}</span>
+        <Segmented label={t('sec.kind')} value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={kinds.map((k) => ({ value: k, label: t(`sec.kind.${k}`) }))} /></div>
+      {rooms.length > 0 && <label className="field"><span>{t('sec.room')}</span>
+        <select value={f.roomId} onChange={(e) => setF({ ...f, roomId: e.target.value })}>
+          <option value="">{t('sec.noRoom')}</option>{rooms.map((r) => <option key={r.id} value={r.id}>{t(r.name)}</option>)}</select></label>}
+      <p className="muted">{t('sec.editNote')}</p>
+      {save.isError && <p className="intg-error" role="status">{t('sec.saveFail')}</p>}
+      {ask ? (
+        <div className="sheet-actions"><span>{t('sec.discard')}</span>
+          <button type="button" className="btn btn-lg" onClick={() => setAsk(false)}>{t('sec.keepEditing')}</button>
+          <button type="button" className="btn btn-stop btn-lg" onClick={onClose}>{t('sec.discardYes')}</button></div>
+      ) : (
+        <div className="sheet-actions">
+          <button type="button" className="btn btn-lg" onClick={close}>{t('sched.cancel')}</button>
+          <button type="button" className="btn btn-primary btn-lg" disabled={!dirty || !f.name.trim() || save.isPending} onClick={() => save.mutate()}>{t('sec.save')}</button>
+        </div>
+      )}
+    </BottomSheet>
+  );
+}
+
 export function SensorSheet({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t, lang } = useT();
   const { snapshot } = useHome();
+  const [editing, setEditing] = useState(false);
+  const canEdit = !!snapshot?.access.permissions.includes('devices.manage') && snapshot.appMode === 'live';
   const [favs, setFavs] = useFavorites();
   const star = favs.includes(device.id); const room = useRoom(device);
   const b = batteryOf(device), v = voltsOf(device);
@@ -74,6 +116,7 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
   return (
     <BottomSheet title={t(device.name)} side onClose={onClose}>
       <div className="appl-sub">{room && <span className="muted">{room}</span>}<DoorText device={device} />
+        {canEdit && <button type="button" className="icon-btn" aria-label={t('sec.edit')} onClick={() => setEditing(true)}><Pencil size={18} aria-hidden /></button>}
         <button type="button" className={`icon-btn ${star ? 'is-on' : ''}`} aria-pressed={star} aria-label={t('fav.toggle')} onClick={() => setFavs(star ? favs.filter((x) => x !== device.id) : [...favs, device.id])}>★</button></div>
       <dl className="kv">
         <dt>{t('sec.connection')}</dt><dd>{conn}</dd>
@@ -84,8 +127,9 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
       </dl>
       {device.connectionType === 'local' && <><p className="muted">{t('sec.hubNote')}</p><History device={device} at={at} /></>}
       <details className="about"><summary>{t('climate.about')}</summary>
-        <dl className="kv"><dt>{t('rooms.device')}</dt><dd>{[device.manufacturer, device.model].filter(Boolean).join(' ') || '—'}</dd>
+        <dl className="kv"><dt>{t('sec.techName')}</dt><dd>{originalNameOf(device)}</dd><dt>{t('rooms.device')}</dt><dd>{[device.manufacturer, device.model].filter(Boolean).join(' ') || '—'}</dd>
           <dt>{t('climate.connection')}</dt><dd>{t(`conn.${device.connectionType}`)}</dd></dl></details>
+    {editing && <SensorEditor device={device} onClose={() => setEditing(false)} />}
     </BottomSheet>
   );
 }

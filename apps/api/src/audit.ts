@@ -14,14 +14,14 @@ const ACTIONS: Record<string, string> = {
   'PUT /api/integrations/:id/credentials': 'integration.credentials', 'DELETE /api/integrations/:id/credentials': 'integration.remove',
   'POST /api/live/irrigation/schedules': 'irrigation.schedule.create', 'PATCH /api/live/irrigation/schedules/:id': 'irrigation.schedule.update', 'DELETE /api/live/irrigation/schedules/:id': 'irrigation.schedule.delete', 'PUT /api/live/irrigation/automation-settings': 'irrigation.weather.settings', 'PUT /api/live/home-location': 'home.location.update', 'POST /api/admin/backup': 'backup.export',
   'POST /api/integrations/lifesmart/agent-token': 'integration.agentToken', 'DELETE /api/integrations/lifesmart/agent-token': 'integration.agentTokenRevoke',
-  'POST /api/live/devices/:id/commands': 'live.command', 'POST /api/mode': 'mode.switch', 'PUT /api/live/capabilities/:cap': 'live.capability', 'POST /api/demo/reset': 'demo.reset',
+  'POST /api/live/devices/:id/commands': 'live.command', 'PATCH /api/live/devices/:id/meta': 'device.meta', 'POST /api/mode': 'mode.switch', 'PUT /api/live/capabilities/:cap': 'live.capability', 'POST /api/demo/reset': 'demo.reset',
   'PATCH /api/members/:id': 'member.update', 'POST /api/members/:id/block': 'member.block', 'POST /api/members/:id/unblock': 'member.unblock',
   'DELETE /api/members/:id': 'member.revoke', 'POST /api/members/:id/reset-link': 'member.resetLink',
   'POST /api/invitations': 'invite.create', 'DELETE /api/invitations/:id': 'invite.revoke',
 };
 
 /** Only these request-body keys may be copied into the log. Passwords and tokens are never among them. */
-const META_KEYS = ['type', 'on', 'value', 'role', 'mode', 'enabled', 'roomId', 'zoneId', 'minutes', 'zone', 'email', 'grants', 'denies', 'roomIds'];
+const META_KEYS = ['kind', 'type', 'on', 'value', 'role', 'mode', 'enabled', 'roomId', 'zoneId', 'minutes', 'zone', 'email', 'grants', 'denies', 'roomIds'];
 const SENSITIVE = /pass|token|secret|key/i;
 
 export function safeMeta(body: unknown): Record<string, unknown> {

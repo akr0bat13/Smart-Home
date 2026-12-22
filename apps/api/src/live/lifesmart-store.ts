@@ -23,7 +23,8 @@ export class LifeSmartStore extends EventEmitter {
 
   devices(nowMs = Date.now()): Device[] {
     const now = new Date(nowMs).toISOString(), online = this.online(nowMs);
-    return this.sensors.map((s) => toDevice(s, { online, lastContactAt: this.link?.lastContactAt ?? null }, now));
+    // fixed order: the vendor's technical name (1CUBE, 2CUBE, ...) read as a number, never state or user title
+    return [...this.sensors].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }) || a.id.localeCompare(b.id)).map((s) => toDevice(s, { online, lastContactAt: this.link?.lastContactAt ?? null }, now));
   }
 
   /** Silence from the agent is itself a change: push the offline state to open apps without any request. */

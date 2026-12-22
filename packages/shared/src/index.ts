@@ -106,6 +106,8 @@ export interface Snapshot {
   integrations: IntegrationStatus[];
   /** Live mode only: groups of real commands the owner switched on. */
   liveCommands?: string[];
+  /** Live mode, only with devices.manage: every room a device can be moved to. */
+  roomOptions?: { id: string; name: string }[];
   /** Longest irrigation run the server accepts (IRRIGATION_MAX_MIN). */
   irrigationMaxMin?: number;
 }

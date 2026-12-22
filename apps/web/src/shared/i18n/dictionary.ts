@@ -88,7 +88,7 @@ const baseRows: [string, string, string][] = [
   // security
   ['security.open', 'Открыта', 'Open'], ['security.closed', 'Закрыта', 'Closed'], ['security.privacy', 'Режим приватности', 'Privacy mode'],
   ['security.privacyOn', 'Приватность включена', 'Privacy on'], ['security.previewNote', 'Предпросмотр недоступен в демо', 'Preview is unavailable in the demo'],
-  ['security.doors', 'Датчики дверей', 'Door sensors'], ['security.simulate', 'Имитировать открытие', 'Simulate opening'], ['security.events', 'События', 'Events'],
+  ['security.doors', 'Датчики открытия', 'Opening sensors'], ['security.simulate', 'Имитировать открытие', 'Simulate opening'], ['security.events', 'События', 'Events'],
   // automations
   ['auto.demoNote', 'Сценарии работают только в демо-среде', 'Scenarios run in the demo environment only'],
   ['auto.conditions', 'Условия', 'Conditions'], ['auto.actions', 'Действия', 'Actions'], ['auto.last', 'Последний запуск', 'Last run'],

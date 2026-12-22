@@ -99,6 +99,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
   })().catch((e) => app.log.error(e));
   await loadLifeSmart(db, hub.lifesmart).catch((e) => app.log.error(e));
+  await hub.deviceMeta.load(db).catch((e) => app.log.error(e));
   app.addHook('onClose', async () => hub.stop());
   const weather = weatherSource(db, { fetch: opts.fetch, haConfig: async () => (await hub.haClient?.config()) ?? null });
   const scheduler = new Scheduler(db, hub, weather);

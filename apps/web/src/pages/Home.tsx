@@ -7,6 +7,7 @@ import { Bell, CalendarClock, ChevronRight, Droplets } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type AcState, type FridgeState, type IrrigationState, isActive, isConnected, statusKey, stateOf } from '../entities/device/model';
+import { kindOf, openKey } from '../entities/device/sensorKind';
 import { api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
@@ -31,7 +32,7 @@ function lineOf(d: Device, t: Tr, lang: 'ru' | 'en'): string {
       return w.status === 'running' || w.runStatus ? `${t(statusKey(w.runStatus))}${w.remainingMin ? ` · ${hoursMin(w.remainingMin, lang)}` : ''}` : t(statusKey(w.statusRaw)); }
     case 'ac': { const a = stateOf<AcState>(d); return a.on ? `${a.target}°` : t('state.off'); }
     case 'light': return s.on ? `${s.brightness}%` : t('state.off');
-    case 'door_sensor': return s.open ? t('security.open') : t('security.closed');
+    case 'door_sensor': return t(openKey(kindOf(d), !!s.open));
     default: return t('state.online');
   }
 }

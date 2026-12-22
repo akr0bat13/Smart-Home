@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { Device } from '@smart-home/shared';
+import { DeviceMeta } from './device-meta.js';
 import { LifeSmartStore } from './lifesmart-store.js';
 import { HaClient, mapFridge, mapIrrigation, mapTclClimate, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
 
@@ -40,6 +41,7 @@ type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unkno
 export class LiveHub extends EventEmitter {
   /** Door sensors pushed by the home agent (LifeSmart local mode). */
   readonly lifesmart = new LifeSmartStore();
+  readonly deviceMeta = new DeviceMeta();
   private entities = new Map<string, HaEntity>();
   private last = new Map<string, string>();
   private prev = new Map<string, Device>();
@@ -69,7 +71,7 @@ export class LiveHub extends EventEmitter {
   lastStart: { at: number; userId: string | null } | null = null;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
-  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); this.lifesmart.on('change', (d: Device[]) => this.emit('change', d, this.meta())); }
+  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); this.lifesmart.on('change', (d: Device[]) => this.emit('change', this.deviceMeta.apply(d), this.meta())); }
   get configured() { return !!this.client; }
   private now = () => (this.opts.now ?? Date.now)();
 
@@ -256,8 +258,11 @@ export class LiveHub extends EventEmitter {
     const all = [...this.entities.values()];
     const ha: Device[] = [mapFridge(all), mapWasher(all), mapTclClimate(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
-    return [...ha, ...this.lifesmart.devices()];
+    return this.deviceMeta.apply([...ha, ...this.lifesmart.devices()]);
   }
+
+  /** After the owner renamed or moved a device: send every device again so open screens refresh. */
+  pushAll() { this.emit('change', this.devices(), this.meta()); }
 
   /** Emits only devices whose visible state differs from the last emission (no repeats without change). */
   private emitChanges(all: boolean) {
