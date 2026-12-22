@@ -109,9 +109,10 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
   // --- owner: the agent token (shown once, stored as a hash, replaceable, revocable)
   app.get('/api/integrations/lifesmart/agent', async (req) => {
     const u = d.needUser(req, 'integrations.view');
-    const t = (await db.query<{ created_at: Date; last_used_at: Date | null }>('select created_at, last_used_at from agent_tokens where home_id = $1 and provider = $2 and revoked_at is null order by created_at desc limit 1', [u.homeId, 'lifesmart']))[0];
+    const t = (await db.query<{ created_at: Date; last_used_at: Date | null; revoked_at: Date | null; token_hash: string }>('select created_at, last_used_at, revoked_at, token_hash from agent_tokens where home_id = $1 and provider = $2 order by created_at desc limit 1', [u.homeId, 'lifesmart']))[0];
     const l = store.link;
-    return { token: t ? { createdAt: t.created_at.toISOString(), lastUsedAt: t.last_used_at?.toISOString() ?? null } : null,
+    // the fingerprint is the first bytes of the stored hash: it identifies a token without revealing it (the hash itself never leaves the server)
+    return { token: t ? { status: t.revoked_at ? 'revoked' : 'active', fingerprint: t.token_hash.slice(0, 8), createdAt: t.created_at.toISOString(), revokedAt: t.revoked_at?.toISOString() ?? null, lastUsedAt: t.last_used_at?.toISOString() ?? null } : null,
       link: l && { online: store.online(), hub: l.hub, lastContactAt: l.lastContactAt, lastSnapshotAt: l.lastSnapshotAt, version: l.version, deviceCount: store.sensors.length }, retentionDays: RETENTION_DAYS };
   });
   app.post('/api/integrations/lifesmart/agent-token', async (req, reply) => {

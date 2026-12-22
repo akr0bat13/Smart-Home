@@ -123,6 +123,23 @@ it('command channel: token only, empty by default, bad input refused, and the ow
   if (sw) expect((await owner('POST', `/api/live/devices/${encodeURIComponent(sw.id)}/commands`, { type: 'light_power', on: true })).statusCode).toBe(403);
 });
 
+it('token card data: status, a safe identifier, dates; never the token or its full hash', async () => {
+  const meta = async () => (await owner('GET', '/api/integrations/lifesmart/agent')).json().token;
+  const first = await meta();
+  expect(first).toMatchObject({ status: 'active', createdAt: expect.any(String) });
+  expect(first.fingerprint).toMatch(/^[0-9a-f]{8}$/);
+  const raw = JSON.stringify((await owner('GET', '/api/integrations/lifesmart/agent')).json());
+  const stored = (await ctx.db.query<{ token_hash: string }>('select token_hash from agent_tokens order by created_at desc limit 1'))[0]!.token_hash;
+  expect(raw).not.toContain(token); expect(raw).not.toContain(stored);
+  const old = first.fingerprint;
+  const fresh = (await owner('POST', '/api/integrations/lifesmart/agent-token')).json().token; // replace
+  const second = await meta();
+  expect(second.status).toBe('active'); expect(second.fingerprint).not.toBe(old);
+  await owner('DELETE', '/api/integrations/lifesmart/agent-token');
+  expect(await meta()).toMatchObject({ status: 'revoked', revokedAt: expect.any(String) });
+  token = fresh; // keep the suite's later steps working: they replace the token themselves
+});
+
 it('replacing the token cuts the old one; revoking cuts the new one', async () => {
   const old = token;
   token = (await owner('POST', '/api/integrations/lifesmart/agent-token')).json().token;

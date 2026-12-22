@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Home, Plug, Sun, type LucideIcon } from 'lucide-react';
@@ -45,11 +45,23 @@ function LifeSmartAgent({ canManage, when }: { canManage: boolean; when: (iso: s
   const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['ls-agent'], queryFn: api.lsAgent, retry: 0, refetchInterval: 30_000 });
-  const [shown, setShown] = useState<string | null>(null);
-  const make = useMutation({ mutationFn: api.lsAgentToken, onSuccess: (r) => { setShown(r.token); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
-  const revoke = useMutation({ mutationFn: api.lsAgentRevoke, onSuccess: () => { setShown(null); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
+  // The new token lives only in this tab (sessionStorage) until the owner says "done": a reload does not lose it, and it is never stored on the server.
+  const [shown, setShown] = useState<string | null>(() => sessionStorage.getItem('ls-new-token'));
+  const [copied, setCopied] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const keep = (v: string | null) => { setShown(v); if (v) sessionStorage.setItem('ls-new-token', v); else sessionStorage.removeItem('ls-new-token'); };
+  const make = useMutation({ mutationFn: api.lsAgentToken, onSuccess: (r) => { keep(r.token); setAsk(false); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
+  const revoke = useMutation({ mutationFn: api.lsAgentRevoke, onSuccess: () => { keep(null); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
+  const busy = make.isPending || revoke.isPending;
+  useEffect(() => { // a slow database must not lose the answer: warn before leaving while a request runs
+    if (!busy) return;
+    const stop = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener('beforeunload', stop); return () => removeEventListener('beforeunload', stop);
+  }, [busy]);
   if (!q.data) return null;
   const { token, link, retentionDays } = q.data;
+  const active = token?.status === 'active';
+  const copy = async () => { try { await navigator.clipboard.writeText(shown ?? ''); setCopied(true); } catch { setCopied(false); } };
   return (
     <Card title={t('ls.agent')}>
       <dl className="kv">
@@ -58,15 +70,30 @@ function LifeSmartAgent({ canManage, when }: { canManage: boolean; when: (iso: s
         {link && <><dt>{t('ls.hub')}</dt><dd>{t(`ls.hub${link.hub === 'up' ? 'Up' : link.hub === 'auth' ? 'Auth' : 'Down'}`)}</dd>
           <dt>{t('ls.lastSnapshot')}</dt><dd>{when(link.lastSnapshotAt)}</dd></>}
         <dt>{t('ls.retention')}</dt><dd>{t('ls.days', { n: String(retentionDays) })}</dd>
-        <dt>{t('ls.token')}</dt><dd>{token ? `${t('ls.tokenSince')} ${when(token.createdAt)}` : t('ls.tokenNone')}</dd>
+        <dt>{t('ls.token')}</dt><dd>{t(token ? `ls.tok.${token.status}` : 'ls.tokenNone')}</dd>
+        {token && <><dt>{t('ls.tokId')}</dt><dd><code>lsa_••••{token.fingerprint}</code></dd>
+          <dt>{t('ls.tokenSince')}</dt><dd>{when(token.createdAt)}</dd>
+          {token.revokedAt && <><dt>{t('ls.tokRevoked')}</dt><dd>{when(token.revokedAt)}</dd></>}
+          <dt>{t('ls.tokUsed')}</dt><dd>{token.lastUsedAt ? when(token.lastUsedAt) : t('ls.tokNever')}</dd></>}
       </dl>
       {link && !link.online && link.hub !== 'auth' && <p className="muted">{t('ls.offlineNote')}</p>}
-      {shown && <><p className="muted">{t('ls.tokenShown')}</p><code className="token-once" data-testid="ls-token">{shown}</code></>}
+      {shown && <>
+        <p className="muted">{t('ls.tokenShown')}</p>
+        <code className="token-once" data-testid="ls-token">{shown}</code>
+        <div className="sheet-actions">
+          <button type="button" className="btn btn-lg" onClick={() => void copy()}>{t(copied ? 'ls.copied' : 'ls.copy')}</button>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => { keep(null); setCopied(false); }}>{t('ls.done')}</button>
+        </div></>}
       <p className="muted">{t('ls.tokenNote')}</p>
-      {canManage && <div className="sheet-actions">
-        <button type="button" className="btn btn-lg" disabled={make.isPending} onClick={() => make.mutate()}>{make.isPending ? t('ls.creating') : t(token ? 'ls.replace' : 'ls.create')}</button>
-        {token && <button type="button" className="btn btn-stop btn-lg" disabled={revoke.isPending} onClick={() => revoke.mutate()}>{t('ls.revoke')}</button>}
-      </div>}
+      {canManage && (ask ? (
+        <div className="sheet-actions"><span>{t('ls.replaceWarn')}</span>
+          <button type="button" className="btn btn-lg" disabled={busy} onClick={() => setAsk(false)}>{t('sched.cancel')}</button>
+          <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => { if (!make.isPending) make.mutate(); }}>{make.isPending ? t('ls.creating') : t('ls.replaceYes')}</button></div>
+      ) : (
+        <div className="sheet-actions">
+          <button type="button" className="btn btn-lg" disabled={busy} onClick={() => (active ? setAsk(true) : make.mutate())}>{make.isPending ? t('ls.creating') : t(active ? 'ls.replace' : 'ls.create')}</button>
+          {active && <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => revoke.mutate()}>{t('ls.revoke')}</button>}
+        </div>))}
     </Card>
   );
 }
