@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { UnsavedGuard } from '../shared/ui/UnsavedGuard';
+import { ChevronRight, Cloud, Clock, Droplets, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, type AutoSettings, type ScheduleBody, type SchedulesData } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { useSession } from '../shared/api/session';
-import { Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
+import { BottomSheet, Card, NumberField, Toggle, ToggleRow } from '../shared/ui';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const bangkokDate = (offset: number) => new Date(Date.now() + 7 * 36e5 + offset * 864e5).toISOString().slice(0, 10);
@@ -15,7 +16,7 @@ type Mode = 'every' | 'weekdays' | 'weekend' | 'custom' | 'once';
 const PRESET: Record<'every' | 'weekdays' | 'weekend', number[]> = { every: [1, 2, 3, 4, 5, 6, 7], weekdays: [1, 2, 3, 4, 5], weekend: [6, 7] };
 const pad = (v: string) => v.padStart(2, '0');
 
-export function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number; onDone: (created?: { next: string | null; enabled: boolean }) => void }) {
+export function RuleForm({ initial, max, onDone, children }: { initial?: Rule; max: number; onDone: (created?: { next: string | null; enabled: boolean }) => void; children?: React.ReactNode }) {
   const { t } = useT();
   const qc = useQueryClient();
   const [name, setName] = useState(initial?.name ?? '');
@@ -28,6 +29,11 @@ export function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number
   const [offset, setOffset] = useState(0);
   const [weather, setWeather] = useState(initial?.weather ?? true);
   const [err, setErr] = useState('');
+  // Unsaved-changes guard: compare against the values the form opened with; never auto-saves.
+  const snap = JSON.stringify([name, hh, mm, minutes, mode, days, offset, weather]);
+  const first = useRef(snap);
+  const saved = useRef(false);
+  const dirty = snap !== first.current && !saved.current;
   const valid = name.trim() !== '' && Number(hh) <= 23 && Number(mm) <= 59 && hh !== '' && mm !== '' && Number(minutes) >= 1 && Number(minutes) <= max && minutes !== '' && (mode === 'once' || (mode === 'custom' ? days.length > 0 : true));
   const save = useMutation({
     mutationFn: (enable: boolean) => {
@@ -35,35 +41,41 @@ export function RuleForm({ initial, max, onDone }: { initial?: Rule; max: number
         days: mode === 'once' ? [] : mode === 'custom' ? days : PRESET[mode], onceDate: mode === 'once' ? bangkokDate(offset) : null, ...(initial ? {} : { enabled: enable }) };
       return (initial ? api.updateSchedule(initial.id, body) : api.createSchedule(body)) as Promise<unknown>;
     },
-    onSuccess: (r, enable) => { void refreshRules(qc); onDone(initial ? undefined : { next: (r as { next: string | null }).next, enabled: enable }); },
+    onSuccess: (r, enable) => { saved.current = true; void refreshRules(qc); onDone(initial ? undefined : { next: (r as { next: string | null }).next, enabled: enable }); },
     onError: () => setErr(t('sched.saveFailed')),
   });
   return (
-    <div className="stack">
-      <label className="field"><span>{t('sched.name')}</span><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder={t('sched.namePh')} /></label>
-      <div className="field"><span>{t('sched.startTime')}</span>
-        <div className="time-row"><NumberField label={t('sched.hours')} value={hh} min={0} max={23} unit={t('unit.h')} onChange={setHh} /><NumberField label={t('sched.minutesOfHour')} value={mm} min={0} max={59} step={5} unit={t('unit.min')} onChange={setMm} /></div></div>
-      <div className="field"><span>{t('sched.duration')}</span>
-        <div className="chips" role="radiogroup" aria-label={t('sched.duration')}>{['5', '10', '15', '30', '60'].filter((m) => Number(m) <= max).map((m) => <button key={m} type="button" role="radio" aria-checked={minutes === m} className="chip" onClick={() => setMinutes(m)}>{m}</button>)}</div>
-        <NumberField label={t('sched.duration')} value={minutes} min={1} max={max} unit={t('unit.min')} onChange={setMinutes} /></div>
-      <div className="field"><span>{t('sched.repeat')}</span>
-        <div className="chips" role="radiogroup" aria-label={t('sched.repeat')}>{(['every', 'weekdays', 'weekend', 'custom', 'once'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} className="chip" onClick={() => { setMode(m); if (m === 'custom' && days.length === 7) setDays([]); }}>{t(`sched.mode.${m}`)}</button>)}</div>
-        {mode === 'custom' && <div className="chips" role="group" aria-label={t('sched.days')}>{DAYS.map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} aria-checked={days.includes(d)} className="chip chip-day" onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{t(`sched.d${d}`)}</button>)}</div>}
-        {mode === 'once' && <div className="chips" role="radiogroup" aria-label={t('sched.once')}>{[0, 1, 2].map((o) => <button key={o} type="button" role="radio" aria-checked={offset === o} className="chip" onClick={() => setOffset(o)}>{t(`sched.day${o}`)} · {bangkokDate(o).slice(5)}</button>)}</div>}</div>
-      <ToggleRow label={t('sched.useWeather')} hint={t('sched.useWeatherHint')} checked={weather} onChange={setWeather} />
+    <div className="stack rf">
+      <section className="card rf-sec"><label className="field"><span>{t('sched.name')}</span><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder={t('sched.namePh')} /></label></section>
+      <section className="card rf-sec"><h3><Clock size={20} aria-hidden /> {t('auto.when')}</h3>
+        <div className="field"><span>{t('sched.repeat')}</span>
+          <div className="chips" role="radiogroup" aria-label={t('sched.repeat')}>{(['every', 'weekdays', 'weekend', 'custom', 'once'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} className="chip" onClick={() => { setMode(m); if (m === 'custom' && days.length === 7) setDays([]); }}>{t(`sched.mode.${m}`)}</button>)}</div>
+          {mode === 'custom' && <div className="chips" role="group" aria-label={t('sched.days')}>{DAYS.map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} aria-checked={days.includes(d)} className="chip chip-day" onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{t(`sched.d${d}`)}</button>)}</div>}
+          {mode === 'once' && <div className="chips" role="radiogroup" aria-label={t('sched.once')}>{[0, 1, 2].map((o) => <button key={o} type="button" role="radio" aria-checked={offset === o} className="chip" onClick={() => setOffset(o)}>{t(`sched.day${o}`)} · {bangkokDate(o).slice(5)}</button>)}</div>}</div>
+        <div className="field"><span>{t('sched.startTime')}</span>
+          <div className="time-row"><NumberField label={t('sched.hours')} value={hh} min={0} max={23} unit={t('unit.h')} onChange={setHh} /><NumberField label={t('sched.minutesOfHour')} value={mm} min={0} max={59} step={5} unit={t('unit.min')} onChange={setMm} /></div>
+          <span className="field-hint">{t('sched.tz')}: Asia/Bangkok</span></div></section>
+      <section className="card rf-sec"><h3><Cloud size={20} aria-hidden /> {t('auto.if')}</h3>
+        <ToggleRow label={t('sched.useWeather')} hint={t('sched.useWeatherHint')} checked={weather} onChange={setWeather} />
+        {children}</section>
+      <section className="card rf-sec"><h3><Droplets size={20} aria-hidden /> {t('auto.do')}</h3>
+        <div className="field"><span>{t('auto.irrigateStart')}</span>
+          <div className="chips" role="radiogroup" aria-label={t('sched.duration')}>{['5', '10', '15', '30', '60'].filter((m) => Number(m) <= max).map((m) => <button key={m} type="button" role="radio" aria-checked={minutes === m} className="chip" onClick={() => setMinutes(m)}>{m}</button>)}</div>
+          <NumberField label={t('sched.duration')} value={minutes} min={1} max={max} unit={t('unit.min')} onChange={setMinutes} /></div></section>
       {err && <p className="field-hint" data-invalid="true">{err}</p>}
-      <div className="chips">
+      <div className="rf-actions">
         {initial
-          ? <button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(initial.enabled)}>{t('sched.save')}</button>
-          : <><button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>{t('sched.saveEnable')}</button>
-            <button type="button" className="btn btn-quiet" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
-        <button type="button" className="btn btn-ghost" onClick={() => onDone()}>{t('sched.cancel')}</button>
+          ? <button type="button" className="btn btn-primary btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(initial.enabled)}>{t('sched.save')}</button>
+          : <><button type="button" className="btn btn-primary btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>{t('sched.saveEnable')}</button>
+            <button type="button" className="btn btn-quiet btn-lg" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t('sched.saveOff')}</button></>}
+        <button type="button" className="btn btn-ghost btn-lg" onClick={() => onDone()}>{t('sched.cancel')}</button>
       </div>
+      <UnsavedGuard dirty={dirty} />
     </div>
   );
 }
 
-function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
+export function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const [f, setF] = useState<Record<keyof AutoSettings, string | boolean>>(() => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])) as never);
@@ -72,7 +84,7 @@ function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
   const tog = (k: keyof AutoSettings, label: string, hint?: string) => <ToggleRow label={label} hint={hint} checked={f[k] === true} disabled={!can} onChange={(v) => setF({ ...f, [k]: v })} />;
   return (
     <details className="sched-rules">
-      <summary>{t('sched.weatherRules')}</summary>
+      <summary className="wr-sum"><span><strong>{t('sched.weatherRules')}</strong><small className="muted">{t('rf.weatherShared')}</small></span><ChevronRight className="chev" size={20} aria-hidden /></summary>
       <p className="field-hint">{t('sched.modelNote')}</p>
       <div className="stack">
         {tog('past_enabled', t('sched.ruleA'))}
@@ -111,6 +123,7 @@ export function IrrigationSchedule() {
   const canManage = perms.includes('irrigation.schedule.manage');
   const autoOn = (snapshot?.liveCommands ?? []).includes('irrigation.auto');
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
+  const [askDelete, setAskDelete] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['irr-schedules'], queryFn: api.irrigationSchedules, enabled: canView, refetchInterval: 30_000 });
   const toggle = useMutation({ mutationFn: (r: Rule) => api.updateSchedule(r.id, { enabled: !r.enabled }), onSuccess: () => void refreshRules(qc) });
   const del = useMutation({ mutationFn: (id: string) => api.deleteSchedule(id), onSuccess: () => void refreshRules(qc) });
@@ -140,7 +153,7 @@ export function IrrigationSchedule() {
             <div className="chips">
               <Toggle label={t('sched.enabled')} checked={r.enabled} disabled={!canManage || toggle.isPending} onChange={() => toggle.mutate(r)} />
               {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.edit')} onClick={() => setEditing(r)}><Pencil size={16} /></button>}
-              {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.delete')} onClick={() => { if (window.confirm(t('sched.confirmDelete'))) del.mutate(r.id); }}><Trash2 size={16} /></button>}
+              {canManage && <button type="button" className="btn btn-ghost" aria-label={t('sched.delete')} onClick={() => setAskDelete(r.id)}><Trash2 size={16} /></button>}
             </div>
           </li>
         ))}
@@ -156,6 +169,13 @@ export function IrrigationSchedule() {
             <p className="muted">{t(`sched.res.${r.result}`)}{r.detail ? ` — ${r.detail}` : ''}</p></div></li>))}</ul>
       </>}
       <p className="field-hint">{t('sched.deps')}</p>
+      {askDelete && (
+        <BottomSheet title={t('sched.delete')} onClose={() => setAskDelete(null)}>
+          <p className="muted">{t('sched.confirmDelete')}</p>
+          <div className="sheet-actions"><button type="button" className="btn btn-lg" onClick={() => setAskDelete(null)}>{t('sched.cancel')}</button>
+            <button type="button" className="btn btn-stop btn-lg" disabled={del.isPending} onClick={() => { del.mutate(askDelete); setAskDelete(null); }}>{t('sched.delete')}</button></div>
+        </BottomSheet>
+      )}
     </Card>
   );
 }

@@ -13,8 +13,11 @@ type S = { statusRaw?: string | null; runStatus?: string | null; door?: string |
 const DELAYS = [60, 120, 180, 360];
 
 /** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
-export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
-  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string;
+/** Display label only (the command keeps the raw value). Only "none" for drying is known; every other value is shown as the device reports it. */
+export const dryingLabel = (t: (k: string) => string, v: string | null | undefined) => (v?.toLowerCase() === 'none' ? t('washer.dryNone') : v);
+
+export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: {
+  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string; bare?: boolean;
 }) {
   const { t, lang } = useT();
   const s = d.state as S;
@@ -29,13 +32,13 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
   const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null | undefined, current?: string | null, unit = '') => options && (
     <label className="field"><span className="muted">{label}</span>
       <select value={current ?? ''} disabled={!R.settings.ok} onChange={(e) => void send(d, { type: 'washer_set', param, value: e.target.value })}>
-        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
+        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{param === 'drying' ? dryingLabel(t, o) : o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
   const delayMin = can?.delayMin ?? 0;
   const delayShown = delayOn || delayMin > 0;
   const blockers = [R.settings, R.delay, R.start].map(why).filter((x): x is string => !!x);
   const firstWhy = R.phase === 'off' ? t('wl.offHelp') : blockers[0];
-  return (
-    <Card>
+  const header = (
+    <>
       <div className="ac-head">
         <div className="device-icon"><DeviceIcon type={d.deviceType} /></div>
         <div className="ac-title"><h2>{d.name}</h2><p className="muted">{d.model}</p></div>
@@ -49,6 +52,10 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
         </>}
       </div>
 
+    </>
+  );
+  const body = (
+    <>
       {R.settings.show && (
         <div className="stack">
           {sel('program', t('live.program'), can?.program, s.program)}
@@ -96,7 +103,8 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated }: {
       </div>
       {firstWhy && <p className="note">{firstWhy}</p>}
       {note && <p className="note">{note}</p>}
-      <p className="muted">{t('washer.door')}: {t(statusKey(s.door))} · {t('live.fault')}: {s.fault === 'No Faults' || !s.fault ? t('st.noFaults') : s.fault} · {t('live.updated')}: {updated}</p>
-    </Card>
+      {!bare && <p className="muted">{t('washer.door')}: {t(statusKey(s.door))} · {t('live.fault')}: {s.fault === 'No Faults' || !s.fault ? t('st.noFaults') : s.fault} · {t('live.updated')}: {updated}</p>}
+    </>
   );
+  return bare ? <div className="stack">{body}</div> : <Card>{header}{body}</Card>;
 }

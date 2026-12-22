@@ -32,29 +32,29 @@ for (const width of [390, 1440]) {
   await page.waitForURL(`${base}/`);
 
   await page.goto(`${base}/settings`);
-  await page.waitForSelector('.menu-inline');
+  await page.waitForSelector('.srow');
   await shot('settings');
   await noOverflow('/settings');
 
   await page.goto(`${base}/settings/members`);
   await page.waitForSelector('h1');
   if (width === 390) {
-    await page.click('text=Добавить участника');
+    await page.click('[data-testid=invite]');
     await page.fill('label:has-text("Имя") input', 'Гость Анна');
     await page.fill('label:has-text("Email") input', 'anna@example.com');
     await page.click('button[role=radio]:has-text("Гость")');
-    await page.check('label.check:has-text("Спальня") input');
+    await page.click('button[role=radio]:has-text("Выбранные")');
+    await page.check('.scope-room:has-text("Спальня") summary input');
     await shot('invite-form');
     await page.click('button:has-text("Создать приглашение")');
     await page.waitForSelector('.onetime code');
   }
   await noOverflow('/settings/members');
   await shot('members');
-  await page.goto(`${base}/settings/members`);
-  await page.waitForSelector('.member-head');
-  await page.locator('.member-head').last().click();
-  await noOverflow('/settings/members (open)');
-  await shot('member-editor');
+  await page.goto(`${base}/settings/invitations`);
+  await page.waitForSelector('.inv-card, .empty');
+  await noOverflow('/settings/invitations');
+  await shot('invitations');
 
   for (const route of ['roles', 'sessions', 'invitations', 'profile']) {
     await page.goto(`${base}/settings/${route}`);

@@ -93,7 +93,7 @@ export interface Snapshot {
   appMode: 'demo' | 'live';
   liveAvailable: boolean;
   serverTime: string;
-  access: { role: string; permissions: string[]; isDemoVisitor: boolean };
+  access: { role: string; permissions: string[] };
   homeMode: HomeMode;
   rooms: Room[];
   devices: Device[];

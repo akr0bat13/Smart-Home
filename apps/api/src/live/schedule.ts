@@ -9,6 +9,8 @@ const BKK = 7 * 3_600_000; // Asia/Bangkok has no DST
 export const GRACE_MS = 3 * 60_000; // a planned run later than this (backend was down) is reported as missed, never executed
 const RAIN = new Set(['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy', 'hail']);
 export const isRaining = (condition?: string) => !!condition && RAIN.has(condition);
+/** Model says rain now: a rain weather code, or measurable precipitation in the latest interval. Never from probability alone. */
+export const isRainingNow = (w: Pick<WeatherNow, 'current'>) => isRaining(w.current?.condition) || (w.current?.precipitation ?? 0) > 0;
 
 export type Schedule = { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; enabled_at: string | null; created_by?: string | null };
 export type Settings = { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number };
@@ -35,12 +37,12 @@ export function nextRun(s: Schedule, now: number): number | null {
   return null;
 }
 
-export type Result = 'done' | 'skipped_recent_rain' | 'skipped_forecast' | 'skipped_device_offline' | 'skipped_no_weather' | 'skipped_busy' | 'skipped_owner_off' | 'skipped_unavailable' | 'skipped_no_permission' | 'stopped_rain' | 'error';
+export type Result = 'done' | 'skipped_recent_rain' | 'skipped_forecast' | 'skipped_device_offline' | 'skipped_no_weather' | 'skipped_rain_now' | 'skipped_busy' | 'skipped_owner_off' | 'skipped_unavailable' | 'skipped_no_permission' | 'stopped_rain' | 'error';
 export interface Ctx {
   s: Schedule; set: Settings; planned: number; now: number;
   ownerAuto: boolean; startEnabled: boolean; locked: boolean; creatorMayStart: boolean;
   device: { online: boolean; valve: boolean | null; conflict: boolean } | null;
-  weather: { fresh: boolean; hourly: Hour[] } | null;
+  weather: { fresh: boolean; hourly: Hour[]; rainingNow?: boolean } | null;
   past: { mm: number | null; hours: number };
 }
 
@@ -53,6 +55,8 @@ export function decide(c: Ctx): { result: Result | 'start'; detail?: string } {
   if (c.device.valve) return { result: 'skipped_busy', detail: 'valve already open (manual or Tuya cycle)' };
   if (c.s.weather) {
     if (!c.weather || !c.weather.fresh) return { result: 'skipped_no_weather' };
+    // Raining now by the model: the same "skip if it rained" intent, checked at the moment of the start (only when the owner kept at least one rain rule on).
+    if (c.weather.rainingNow && (c.set.past_enabled || c.set.forecast_enabled)) return { result: 'skipped_rain_now', detail: 'the weather model shows rain now' };
     if (c.set.past_enabled && c.past.mm !== null && c.past.mm >= c.set.past_mm) return { result: 'skipped_recent_rain', detail: `${c.past.mm.toFixed(1)} mm in ${c.set.past_hours} h (model, ${c.past.hours} h of data)` };
     if (c.set.forecast_enabled) {
       const to = c.planned + (c.s.minutes * 60_000) + c.set.forecast_hours * 3_600_000;
@@ -71,7 +75,7 @@ export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
   /** Cycle started by a schedule: only such a cycle may be stopped automatically because of rain. */
   active: { runId: string; homeId: string; until: number; name: string } | null = null;
-  constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string) => Promise<WeatherNow>, private now = () => Date.now()) {}
+  constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) {}
 
   start(everyMs = 30_000) { this.timer = setInterval(() => void this.tick().catch(() => undefined), everyMs); this.timer.unref(); }
   stop() { if (this.timer) clearInterval(this.timer); }
@@ -109,7 +113,7 @@ export class Scheduler {
       if (!this.restored) await this.restore(home.id, now);
       let wx: WeatherNow | null = null;
       const getWx = async () => (wx ??= await this.weather(home.id).catch(() => ({ available: false, hourly: [], daily: [] }) as WeatherNow));
-      await this.rainWatch(home.id, now, getWx);
+      await this.rainWatch(home.id, now);
       if (now - this.sampledAt > 600_000) { this.sampledAt = now; const w = await getWx(); if (w.available) await storeHours(this.db, home.id, [...(w.past ?? []), ...w.hourly], w.current?.condition); } // keeps hourly history for "rain in the last X hours"
       const list = await this.db.query<Schedule>(`select id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at, created_by from irrigation_schedules where home_id = $1 and enabled`, [home.id]);
       for (const s of list) {
@@ -146,7 +150,7 @@ export class Scheduler {
     if (s.weather) {
       const w = await getWx();
       const age = w.forecastAt ? (now - Date.parse(w.forecastAt)) / 60_000 : Infinity;
-      weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly } : null;
+      weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly, rainingNow: isRainingNow(w) } : null;
       if (weather) { await storeHours(this.db, homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
     }
     const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), creatorMayStart: await this.creatorMayStart(homeId, s.created_by), device, weather, past });
@@ -160,7 +164,7 @@ export class Scheduler {
   }
 
   /** Scenario C: rain begins during a cycle this scheduler started. Stop through the normal safe path, confirm, record the reason. */
-  private async rainWatch(homeId: string, now: number, getWx: () => Promise<WeatherNow>) {
+  private async rainWatch(homeId: string, now: number) {
     const a = this.active;
     if (!a) return;
     const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
@@ -168,8 +172,11 @@ export class Scheduler {
     if (now > a.until || open === false) { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); return; }
     const set = await this.settings(homeId);
     if (!set.rain_stop_enabled || !d) return;
-    const w = await getWx();
-    if (!w.available || !isRaining(w.current?.condition)) return;
+    // During a cycle the shared cache window shrinks to 5 min (at most ~12 extra provider calls per cycle, still one per home, not per user).
+    const w = await this.weather(homeId, 5 * 60_000).catch(() => null);
+    // Stale data never stops a cycle: an old "rain" answer says nothing about now.
+    const age = w?.forecastAt ? (now - Date.parse(w.forecastAt)) / 60_000 : Infinity;
+    if (!w || !w.available || age > set.weather_max_age_min || !isRainingNow(w)) return;
     let status = 'failed';
     try { status = await runLiveCommand(this.hub, d, { type: 'irrigation_stop' }); } catch { /* reported below */ }
     const result: Result = status === 'confirmed' ? 'stopped_rain' : 'error';

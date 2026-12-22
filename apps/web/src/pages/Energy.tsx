@@ -1,53 +1,53 @@
-import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronRight, PanelTop, Sun } from 'lucide-react';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
-import { fmtNum, fmtThb } from '../shared/lib/format';
-import { Card, NoAccess, PageHeader, Segmented, Stat } from '../shared/ui';
-import { DailyChart, HourlyChart, PowerFlow } from '../widgets/charts';
+import { fmtTime } from '../shared/lib/format';
+import { Card, NoAccess, PageHeader } from '../shared/ui';
+import { HourlyChart } from '../widgets/charts';
 
+/** Read-only solar monitoring. Only what the gateway really reports is shown; a missing value is a dash, never 0. */
 export function Energy() {
-  const { snapshot } = useHome();
+  const { snapshot, stale } = useHome();
   const { t, lang } = useT();
-  const [range, setRange] = useState<'today' | 'month'>('today');
   if (!snapshot) return null;
   const e = snapshot.energy;
-  if (!e) return <NoAccess title={t('nav.energy')} />;
+  const sol = snapshot.integrations.find((i) => i.id === 'solarcloud');
+  const canOpen = snapshot.access.permissions.includes('integrations.view');
+  const fail = sol?.status === 'error';
+  const status = !e ? (fail ? 'err' : 'none') : fail ? 'err' : stale ? 'stale' : 'ok';
+  const old = status === 'err' || status === 'stale';
+  const num = (n: number, d = 1) => n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const kw = (v: number | null | undefined) => (typeof v !== 'number' || !Number.isFinite(v) ? null : v < 1 && v > 0 ? `${num(v * 1000, 0)} ${t('energy.w')}` : `${num(v)} ${t('energy.kw')}`);
+  const kwh = (v: number | null | undefined) => (typeof v !== 'number' || !Number.isFinite(v) ? null : `${num(v)} ${t('energy.kwh')}`);
+  const series = e?.hourly.map((h) => ({ ...h, consumptionKw: null })) ?? [];
+  const hasChart = series.some((h) => h.generationKw !== null);
+  if (!e && !snapshot.access.permissions.includes('energy.view')) return <NoAccess title={t('nav.energy')} />;
+  const at = sol?.lastSyncAt ? fmtTime(sol.lastSyncAt, lang) : null;
   return (
-    <>
-      <PageHeader title={t('nav.energy')} sub={t('energy.demoNote')} />
-      <div className="grid grid-2">
-        <Card title={t('energy.now')}>
-          <PowerFlow e={e} />
-          <div className="stats">
-            <Stat label={t('energy.generation')} value={fmtNum(e.generationKw)} unit="kW" />
-            <Stat label={t('energy.consumption')} value={fmtNum(e.consumptionKw)} unit="kW" />
-            <Stat label={t('energy.import')} value={fmtNum(e.importKw)} unit="kW" />
-            <Stat label={t('energy.export')} value={fmtNum(e.exportKw)} unit="kW" />
+    <div className="energy">
+      <PageHeader title={t('nav.energy')} />
+      <p className={`status-line g-status st-${status}`}><span className={`dot dot-${status === 'ok' ? 'good' : status === 'none' ? 'off' : 'warn'}`} aria-hidden />{t(`energy.st.${status}`)}</p>
+      {!e ? (
+        <Card className="en-empty">
+          <div className="en-station"><span className="g-icon"><PanelTop size={34} aria-hidden /></span>
+            <div><h2>{t('energy.station')}</h2><p className="muted">{t('energy.notConnected')}</p></div></div>
+          <p className="muted">{t('energy.afterConnect')}</p>
+          {canOpen && <Link to="/settings/integrations" className="btn btn-ghost en-link">{t('integrations.title')}<ChevronRight size={18} aria-hidden /></Link>}
+        </Card>
+      ) : (
+        <>
+          {old && <p className="note">{t('energy.lastKnown')}</p>}
+          <div className="grid grid-2 en-tiles">
+            <Card className="en-card"><div className="en-title"><Sun size={26} aria-hidden /><h2>{t('energy.solarGen')}</h2></div>
+              <strong className="en-val">{kw(e.generationKw) ?? t('energy.noData')}</strong><span className="muted">{t('energy.power')}</span></Card>
+            <Card className="en-card"><div className="en-title"><Sun size={26} aria-hidden /><h2>{t('energy.produced')}</h2></div>
+              <strong className="en-val">{kwh(e.today.generationKwh) ?? t('energy.noData')}</strong></Card>
           </div>
-        </Card>
-        <Card title={t('energy.totals')}>
-          <table className="table">
-            <thead><tr><th /><th>{t('energy.today')}</th><th>{t('energy.month')}</th></tr></thead>
-            <tbody>
-              <tr><th>{t('energy.generation')}</th><td>{fmtNum(e.today.generationKwh)} kWh</td><td>{fmtNum(e.month.generationKwh, 0)} kWh</td></tr>
-              <tr><th>{t('energy.consumption')}</th><td>{fmtNum(e.today.consumptionKwh)} kWh</td><td>{fmtNum(e.month.consumptionKwh, 0)} kWh</td></tr>
-              <tr><th>{t('energy.import')}</th><td>{fmtNum(e.today.importKwh)} kWh</td><td>—</td></tr>
-              <tr><th>{t('energy.export')}</th><td>{fmtNum(e.today.exportKwh)} kWh</td><td>—</td></tr>
-              <tr><th>{t('energy.cost')}</th><td>—</td><td>{fmtThb(e.month.costThb, lang)}</td></tr>
-            </tbody>
-          </table>
-        </Card>
-      </div>
-      <Card className="mt" title={t('energy.history')} action={
-        <Segmented label={t('energy.history')} value={range} onChange={setRange}
-          options={[{ value: 'today', label: t('energy.today') }, { value: 'month', label: t('energy.days30') }]} />
-      }>
-        {range === 'today' ? <HourlyChart data={e.hourly} /> : <DailyChart data={e.daily} />}
-        <div className="legend">
-          <span><i className="dot dot-gen" />{t('energy.generation')}</span>
-          <span><i className="dot dot-cons" />{t('energy.consumption')}</span>
-        </div>
-      </Card>
-    </>
+          {hasChart && <Card title={t('energy.chartTitle')}><HourlyChart data={series} /></Card>}
+          {(sol || at) && <p className="muted small">{[sol?.name, at && t('energy.updated', { time: at })].filter(Boolean).join(' · ')}</p>}
+        </>
+      )}
+    </div>
   );
 }

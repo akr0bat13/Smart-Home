@@ -24,3 +24,9 @@ export const hoursMin = (min: number, l: Lang) => {
   const h = Math.floor(min / 60), m = Math.ceil(min % 60);
   return l === 'ru' ? `${h ? `${h} ч ` : ''}${m} мин` : `${h ? `${h} h ` : ''}${m} min`;
 };
+
+/** Russian/English plural form: forms = [one, few, many] (English uses one/many). */
+export const plural = (lang: 'ru' | 'en', n: number, forms: [string, string, string]) => {
+  const c = new Intl.PluralRules(lang).select(n);
+  return forms[c === 'one' ? 0 : c === 'few' ? 1 : 2]!;
+};

@@ -1,4 +1,5 @@
 import { accessRows } from './dictionary.access';
+import { shellRows } from './dictionary.shell';
 
 /** [key, ru, en]. Seeded device/room/event names from the API are keys in this table. */
 const baseRows: [string, string, string][] = [
@@ -52,7 +53,7 @@ const baseRows: [string, string, string][] = [
   ['climate.schedule', 'Расписание', 'Schedule'], ['climate.scheduleOn', 'Включение', 'On time'], ['climate.scheduleOff', 'Выключение', 'Off time'],
   ['climate.assumedHint', 'Управление через ИК-пульт: фактическое состояние не подтверждается.', 'Controlled via infrared: the real state is not confirmed.'],
   ['climate.notConnectedHint', 'Кондиционер не подключён. Управление появится после настройки интеграции.', 'Not connected. Control will appear once an integration is set up.'],
-  ['mode.cool', 'Холод', 'Cool'], ['mode.dry', 'Осушение', 'Dry'], ['mode.fan', 'Вентиляция', 'Fan'], ['mode.auto', 'Авто', 'Auto'], ['mode.heat', 'Тепло', 'Heat'],
+  ['mode.cool', 'Охлаждение', 'Cool'], ['mode.dry', 'Осушение', 'Dry'], ['mode.fan', 'Вентиляция', 'Fan'], ['mode.auto', 'Авто', 'Auto'], ['mode.heat', 'Тепло', 'Heat'],
   ['fan.auto', 'Авто', 'Auto'], ['fan.low', 'Низкая', 'Low'], ['fan.medium', 'Средняя', 'Medium'], ['fan.high', 'Высокая', 'High'],
   ['conn.cloud', 'Облако', 'Cloud'], ['conn.local', 'Локально', 'Local'], ['conn.infrared', 'ИК-пульт', 'Infrared'], ['conn.demo', 'Демо', 'Demo'],
   ['accuracy.confirmed', 'Состояние подтверждено', 'State confirmed'], ['accuracy.assumed', 'Состояние предполагаемое', 'State assumed'], ['accuracy.unknown', 'Состояние неизвестно', 'State unknown'],
@@ -68,7 +69,7 @@ const baseRows: [string, string, string][] = [
   ['energy.todayKwh', 'Сегодня {n} кВт·ч', 'Today {n} kWh'],
   // garden
   ['garden.testConfig', 'Тестовая конфигурация: зоны и контроллеры ещё не подтверждены', 'Test configuration: zones and controllers are not confirmed yet'],
-  ['garden.running', 'Идёт полив', 'Watering'], ['garden.zones', 'Зоны', 'Zones'], ['garden.duration', 'Длительность', 'Duration'],
+  ['garden.running', 'Идёт полив', 'Watering'], ['garden.zones', 'Зоны', 'Zones'], ['garden.duration', 'Продолжительность', 'Duration'],
   ['garden.remaining', 'Осталось', 'Remaining'], ['garden.run', 'Запустить', 'Start'], ['garden.stop', 'Остановить', 'Stop'],
   ['garden.schedule', 'Полив по расписанию', 'Scheduled watering'], ['garden.startAt', 'Начало', 'Start at'], ['garden.perZone', 'На зону', 'Per zone'],
   ['garden.next', 'Следующий запуск: завтра в {time}', 'Next run: tomorrow at {time}'], ['garden.scheduleOff', 'Расписание выключено', 'Schedule is off'],
@@ -131,4 +132,4 @@ const baseRows: [string, string, string][] = [
   ['auto.armAway', 'Охрана при уходе', 'Arm when leaving'], ['action.arm', 'поставить на охрану', 'arm the home'],
 ];
 
-export const rows = [...baseRows, ...accessRows];
+export const rows = [...baseRows, ...accessRows, ...shellRows];

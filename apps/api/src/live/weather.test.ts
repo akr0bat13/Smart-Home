@@ -82,3 +82,18 @@ it('no house yet: copies Home Assistant coordinates once, but never its factory 
   expect(ok.available).toBe(true);
   expect(ok.location).toMatchObject({ latitude: 8.1, longitude: 98.9, source: 'home_assistant' });
 });
+
+it('current weather: model precipitation with its interval, only in mm; the same single request; shorter cache window only when asked', async () => {
+  await set();
+  const cur = { time: NOW / 1000, interval: 900, temperature_2m: 28, relative_humidity_2m: 85, wind_speed_10m: 9, weather_code: 61, is_day: 1, precipitation: 1.2 };
+  let t = NOW;
+  const m = mock(() => model({ current: cur, current_units: { precipitation: 'mm' } }));
+  const src = weatherSource(ctx.db, { fetch: m.f, now: () => t });
+  const w = await src(home);
+  expect(m.urls[0]).toContain('current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,precipitation'.replaceAll(',', '%2C'));
+  expect(w.current).toMatchObject({ condition: 'rainy', humidity: 85, precipitation: 1.2, intervalSec: 900, observedAt: new Date(NOW).toISOString() });
+  t += 6 * 60_000; await src(home); expect(m.urls.length).toBe(1); // default window 15 min: still cached
+  await src(home, 5 * 60_000); expect(m.urls.length).toBe(2); // rain watch during a cycle may ask for fresher data, still one call
+  const bad = weatherSource(ctx.db, { fetch: mock(() => model({ current: cur, current_units: { precipitation: 'inch' } })).f, now: () => NOW });
+  expect((await bad(home)).current!.precipitation).toBeNull(); // unknown unit: not guessed
+});

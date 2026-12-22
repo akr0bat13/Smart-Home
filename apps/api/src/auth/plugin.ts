@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { AuthError, AuthService, type Principal } from './service.js';
 
 declare module 'fastify' {
-  interface FastifyRequest { principal: Principal | null; sessionToken: string | undefined; demoId: string }
+  interface FastifyRequest { principal: Principal | null; sessionToken: string | undefined }
 }
 
 export const secure = () => process.env.NODE_ENV === 'production';

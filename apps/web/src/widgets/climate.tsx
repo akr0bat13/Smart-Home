@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, WifiOff } from 'lucide-react';
+import type { Device } from '@smart-home/shared';
+import { DeviceIcon } from '../entities/device/DeviceIcon';
+import { type AcState, can, stateOf } from '../entities/device/model';
+import { useDeviceCommand, useHome } from '../shared/api/home';
+import { useT } from '../shared/i18n';
+import { fmtNum, fmtStamp } from '../shared/lib/format';
+import { useFavorites } from '../shared/lib/prefs';
+import { BottomSheet, Segmented, Stepper, Toggle } from '../shared/ui';
+
+const MODES = ['cool', 'dry', 'fan', 'auto'] as const; // heat is shown only once a device reports it (no such capability yet)
+const FANS = ['auto', 'low', 'medium', 'high'] as const;
+const MIN = 16, MAX = 30;
+
+export type Truth = 'confirmed' | 'assumed' | 'stale' | 'offline' | 'unknown' | 'none';
+/** One place decides how trustworthy the shown state is; icon and text, never colour alone. */
+export function truthOf(d: Device): Truth {
+  if (d.availability === 'not_connected') return 'none';
+  if (d.availability !== 'online') return 'offline';
+  if (d.stale) return 'stale';
+  return d.stateAccuracy;
+}
+const TRUTH = { confirmed: ['accuracy.confirmed', CircleCheck, 'ok'], assumed: ['climate.byCommand', CircleAlert, 'warn'], stale: ['app.stale', Clock, 'warn'], offline: ['wl.phase.offline', WifiOff, 'bad'], unknown: ['accuracy.unknown', CircleHelp, 'off'], none: ['state.notConnected', CircleHelp, 'off'] } as const;
+
+export function ClimateStatus({ device }: { device: Device }) {
+  const { t } = useT();
+  const [key, Icon, tone] = TRUTH[truthOf(device)];
+  return <span className={`truth truth-${tone}`}><Icon size={18} aria-hidden />{t(key)}</span>;
+}
+export const sortClimate = (list: Device[]) => {
+  const rank = (d: Device) => (truthOf(d) === 'offline' || truthOf(d) === 'stale' ? 0 : stateOf<AcState>(d).on ? 1 : 2);
+  return list.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
+};
+
+function useAc(device: Device) {
+  const { stale: offlineApp, snapshot } = useHome();
+  const send = useDeviceCommand(device);
+  const [busy, setBusy] = useState(false);
+  const allowed = (snapshot?.access.permissions ?? []).includes('climate.control' as never);
+  const truth = truthOf(device);
+  const usable = allowed && !offlineApp && (truth === 'confirmed' || truth === 'assumed' || truth === 'unknown');
+  const run = async (cmd: Parameters<typeof send>[0]) => { setBusy(true); try { await send(cmd); } finally { setBusy(false); } };
+  return { a: stateOf<AcState>(device), usable, busy, run, allowed };
+}
+
+/** Target temperature: the draft follows the buttons at once, one command is sent after the last press, and a limit never sends anything. */
+function TargetControl({ device, disabled }: { device: Device; disabled: boolean }) {
+  const { t } = useT();
+  const { a, run } = useAc(device);
+  const [draft, setDraft] = useState(a.target);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => setDraft(a.target), [a.target]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const change = (v: number) => {
+    const n = Math.min(MAX, Math.max(MIN, v));
+    setDraft(n); window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => n !== a.target && void run({ type: 'target_temp', value: n }), 500);
+  };
+  return <Stepper label={t('climate.target')} value={draft} min={MIN} max={MAX} unit="°" disabled={disabled} onChange={change} />;
+}
+
+const roomTemp = (d: Device, lang: string) => { const a = stateOf<AcState>(d); return can(d, 'room_temp') && a.roomTemp !== null ? `${fmtNum(a.roomTemp).replace('.', lang === 'ru' ? ',' : '.')}°` : '—'; };
+
+export function ClimateCard({ device, onOpen }: { device: Device; onOpen: () => void }) {
+  const { t, lang } = useT();
+  const { snapshot } = useHome();
+  const { a, usable, run } = useAc(device);
+  const room = snapshot?.rooms.find((r) => r.id === device.roomId);
+  const live = device.availability === 'online';
+  const sub = !live ? (device.availability === 'not_connected' ? t('state.notConnected') : t('wl.phase.offline')) : a.on ? t(`mode.${a.mode}`) : t('state.off');
+  return (
+    <article className={`card clim ${a.on && live ? '' : 'clim-off'}`}>
+      <div className="clim-head">
+        <button type="button" className="appl-head" onClick={onOpen} aria-label={`${t(device.name)}: ${t('rooms.more')}`}>
+          <span className="clim-icon"><DeviceIcon type="ac" size={28} /></span>
+          <span className="device-main"><strong>{t(device.name)}</strong><span className="muted">{room ? `${t(room.name)} · ` : ''}{sub}</span></span>
+        </button>
+        {live && <Toggle label={`${t('climate.power')}: ${t(device.name)}`} checked={a.on} disabled={!usable} onChange={(on) => void run({ type: 'power', on })} />}
+      </div>
+      {live && a.on && (
+        <div className="clim-temps">
+          <div><span className="muted">{t('climate.room')}</span><strong className="temp-val">{roomTemp(device, lang)}</strong></div>
+          <div className="clim-set"><span className="muted">{t('climate.set')}</span>
+            <TargetControl device={device} disabled={!usable || !can(device, 'target_temp')} /></div>
+        </div>)}
+      <button type="button" className="clim-foot" onClick={onOpen}><ClimateStatus device={device} /><ChevronRight size={20} aria-hidden /></button>
+    </article>
+  );
+}
+
+export function ClimateSheet({ device, onClose }: { device: Device; onClose: () => void }) {
+  const { t, lang } = useT();
+  const { snapshot } = useHome();
+  const { a, usable, busy, run, allowed } = useAc(device);
+  const [favs, setFavs] = useFavorites();
+  const room = snapshot?.rooms.find((r) => r.id === device.roomId);
+  const star = favs.includes(device.id);
+  const live = device.availability === 'online';
+  const off = !usable || busy;
+  return (
+    <BottomSheet title={t(device.name)} side onClose={onClose}>
+      <div className="appl-sub"><span className="muted">{room ? t(room.name) : t('rooms.none')}</span><ClimateStatus device={device} />
+        <button type="button" className={`icon-btn ${star ? 'is-on' : ''}`} aria-pressed={star} aria-label={t('fav.toggle')} onClick={() => setFavs(star ? favs.filter((x) => x !== device.id) : [...favs, device.id])}>★</button></div>
+      {!live ? <p className="muted">{t(device.availability === 'not_connected' ? 'climate.notConnectedHint' : 'climate.offlineHint')}</p> : (
+        <div className="stack">
+          {device.stateAccuracy === 'assumed' && <p className="note">{t('climate.assumedHint')}</p>}
+          {device.stale && <p className="note">{t('app.stale')}{device.syncedAt ? `: ${fmtStamp(device.syncedAt, lang, snapshot?.serverTime ?? new Date().toISOString())}` : ''}</p>}
+          {!allowed && <p className="field-hint">{t('climate.readOnly')}</p>}
+          <div className="zone"><strong>{t('climate.power')}</strong><Toggle label={t('climate.power')} checked={a.on} disabled={off} onChange={(on) => void run({ type: 'power', on })} /></div>
+          <div className="clim-temps">
+            <div><span className="muted">{t('climate.room')}</span><strong className="temp-val">{roomTemp(device, lang)}</strong>{!can(device, 'room_temp') && <span className="muted small">{t('climate.noRoomTemp')}</span>}</div>
+            <div className="clim-set"><span className="muted">{t('climate.set')}</span><TargetControl device={device} disabled={off || !can(device, 'target_temp')} /></div>
+          </div>
+          {can(device, 'mode') && <div className="stack"><strong>{t('climate.mode')}</strong>
+            <Segmented label={t('climate.mode')} value={a.mode as (typeof MODES)[number]} disabled={off} options={MODES.map((m) => ({ value: m, label: t(`mode.${m}`) }))} onChange={(value) => void run({ type: 'mode', value })} /></div>}
+          {can(device, 'fan') && <div className="stack"><strong>{t('climate.fan')}</strong>
+            <Segmented label={t('climate.fan')} value={a.fan as (typeof FANS)[number]} disabled={off} options={FANS.map((f) => ({ value: f, label: t(`fan.${f}`) }))} onChange={(value) => void run({ type: 'fan', value })} /></div>}
+          {can(device, 'swing') && <div className="zone"><strong>{t('climate.swing')}</strong><Toggle label={t('climate.swing')} checked={a.swing} disabled={off} onChange={(on) => void run({ type: 'swing', on })} /></div>}
+          {can(device, 'schedule') && (
+            <div className="stack"><strong>{t('climate.schedule')}</strong>
+              <div className="schedule">
+                <input type="time" aria-label={t('climate.scheduleOn')} value={a.schedule.on} disabled={off} onChange={(e) => e.target.value && void run({ type: 'schedule', enabled: a.schedule.enabled, on: e.target.value, off: a.schedule.off })} />
+                <span>→</span>
+                <input type="time" aria-label={t('climate.scheduleOff')} value={a.schedule.off} disabled={off} onChange={(e) => e.target.value && void run({ type: 'schedule', enabled: a.schedule.enabled, on: a.schedule.on, off: e.target.value })} />
+                <Toggle label={t('climate.schedule')} checked={a.schedule.enabled} disabled={off} onChange={(enabled) => void run({ type: 'schedule', enabled, on: a.schedule.on, off: a.schedule.off })} />
+              </div>
+              <p className="field-hint">{t('climate.scheduleNote')}</p>
+            </div>)}
+          {busy && <p className="field-hint" role="status">{t('live.pending')}</p>}
+        </div>)}
+      <details className="about"><summary>{t('climate.about')}</summary>
+        <dl className="kv"><dt>{t('rooms.device')}</dt><dd>{[device.manufacturer, device.model].filter(Boolean).join(' ')}</dd>
+          <dt>{t('climate.connection')}</dt><dd>{t(`conn.${device.connectionType}`)}</dd>
+          <dt>{t('rooms.updated')}</dt><dd>{device.syncedAt ? fmtStamp(device.syncedAt, lang, snapshot?.serverTime ?? new Date().toISOString()) : '—'}</dd></dl></details>
+    </BottomSheet>
+  );
+}

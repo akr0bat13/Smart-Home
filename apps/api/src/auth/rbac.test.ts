@@ -151,6 +151,31 @@ describe('security system is protected on the server', () => {
   });
 });
 
+describe('device references in access lists are checked on the server', () => {
+  const patch = (cookie: string, id: string, body: object) => call(cookie, 'PATCH', `/api/members/${id}`, body);
+  it('unknown ids, repeats and allow/deny conflicts are refused, valid ids pass, invitations follow the same rules', async () => {
+    const g = await addUser('guest', { roomIds: ['bedroom'] });
+    expect((await patch(owner, g.id, { deviceAllow: ['no-such-device'] })).statusCode).toBe(403);
+    expect((await patch(owner, g.id, { deviceDeny: ['no-such-device'] })).statusCode).toBe(403);
+    expect((await patch(owner, g.id, { deviceAllow: ['light-kitchen', 'light-kitchen'] })).statusCode).toBe(403);
+    expect((await patch(owner, g.id, { deviceAllow: ['light-kitchen'], deviceDeny: ['light-kitchen'] })).statusCode).toBe(403);
+    expect((await call(owner, 'POST', '/api/invitations', { email: 'ghost@example.com', name: 'G', role: 'guest', roomIds: ['bedroom'], deviceAllow: ['ghost'] })).statusCode).toBe(403);
+    expect((await patch(owner, g.id, { deviceAllow: ['light-kitchen'], deviceDeny: ['light-bedroom'] })).statusCode).toBe(200);
+  });
+  it('an actor cannot allow a device they cannot see; stored stale ids are never cleaned or widened', async () => {
+    const a = await addUser('admin', { grants: ['users.view', 'users.manage'], roomIds: ['bedroom'] });
+    const f = await addUser('family');
+    expect((await patch(a.cookie, f.id, { deviceAllow: ['light-kitchen'] })).statusCode).toBe(403); // outside the admin's own rooms
+    expect((await patch(a.cookie, f.id, { deviceAllow: ['light-bedroom'] })).statusCode).toBe(200);
+    await ctx.db.query("update memberships set device_allow = array['removed-device','light-bedroom'] where user_id = $1", [f.id]);
+    expect((await patch(owner, f.id, { role: 'viewer' })).statusCode).toBe(200); // untouched lists keep their stored value
+    expect((await patch(owner, f.id, { deviceAllow: ['removed-device', 'light-bedroom'] })).statusCode).toBe(200); // same ids resent by the editor
+    expect((await patch(owner, f.id, { deviceAllow: ['removed-device', 'light-bedroom', 'other-ghost'] })).statusCode).toBe(403);
+    const m = (await call(owner, 'GET', '/api/members')).json().find((x: { id: string }) => x.id === f.id);
+    expect(m.deviceAllow).toEqual(['removed-device', 'light-bedroom']);
+  });
+});
+
 describe('account management cannot be abused', () => {
   it('nobody escalates: no self-edit, no granting what you lack, no equal or higher roles', async () => {
     const a = await addUser('admin', { grants: ['users.view', 'users.manage'] });
@@ -199,5 +224,19 @@ describe('demo and live separation', () => {
   it('live mode is refused for everyone until an integration exists', async () => {
     expect((await call(undefined, 'POST', '/api/mode', { mode: 'live' })).statusCode).toBe(401);
     expect((await call(owner, 'POST', '/api/mode', { mode: 'live' })).statusCode).toBe(403);
+  });
+});
+
+describe('own access limits', () => {
+  it('shows a member only their own expiry and device counts; anonymous gets 401', async () => {
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    const g = await addUser('guest', { accessExpiresAt: soon, roomIds: ['living'] });
+    const me = (await call(g.cookie, 'GET', '/api/me/access')).json();
+    expect(me.expiresAt).toBe(soon);
+    expect(me.rooms).toEqual({ limited: true, count: 1 });
+    expect(me.devices).toEqual({ allowed: 0, denied: 0 });
+    expect(JSON.stringify(me)).not.toMatch(/light|ac-|cam-/); // no device ids or names
+    expect((await call(owner, 'GET', '/api/me/access')).json()).toMatchObject({ expiresAt: null, rooms: { limited: false } });
+    expect((await call(undefined, 'GET', '/api/me/access')).statusCode).toBe(401);
   });
 });

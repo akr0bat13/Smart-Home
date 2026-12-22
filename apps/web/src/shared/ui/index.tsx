@@ -1,5 +1,7 @@
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, useRef, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { useT } from '../i18n';
+import { pushBackLayer } from '../lib/back';
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -70,18 +72,18 @@ export function Stepper({ value, min, max, step = 1, unit, onChange, label, disa
 }
 
 /** Editable numeric stepper: [−] value unit [+]. The value is a string so it can be empty while typing; `valid` tells the caller if it is in range. */
-export const isValidInt = (v: string, min: number, max: number) => /^\d+$/.test(v) && Number(v) >= min && Number(v) <= max;
+export const isValidInt = (v: string, min: number, max: number) => /^-?\d+$/.test(v) && Number(v) >= min && Number(v) <= max;
 export function NumberField({ value, min, max, step = 1, unit, onChange, label, disabled }: {
   value: string; min: number; max: number; step?: number; unit: string; onChange: (v: string) => void; label: string; disabled?: boolean;
 }) {
-  const n = /^\d+$/.test(value) ? Number(value) : null;
+  const n = /^-?\d+$/.test(value) ? Number(value) : null;
   const bad = value !== '' && !isValidInt(value, min, max);
   return (
     <div className="numfield" data-invalid={bad} data-disabled={!!disabled} role="group" aria-label={label}>
       <button type="button" aria-label="−" disabled={disabled || (n !== null && n <= min)} onClick={() => onChange(String(Math.max(min, (n ?? min) - step)))}>−</button>
       <span className="numfield-mid">
         <input inputMode="numeric" pattern="[0-9]*" value={value} disabled={disabled} aria-label={label} aria-invalid={bad}
-          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+          onChange={(e) => onChange(e.target.value.replace(min < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 4))} />
         <span className="unit">{unit}</span>
       </span>
       <button type="button" aria-label="+" disabled={disabled || (n !== null && n >= max)} onClick={() => onChange(String(Math.min(max, (n ?? min - step) + step)))}>+</button>
@@ -127,4 +129,53 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
   render() {
     return this.state.failed ? <div className="card" role="alert"><p>Ошибка отображения страницы. Обновите страницу. / Page failed to render. Reload.</p></div> : this.props.children;
   }
+}
+
+export const SectionHeader = ({ title, action }: { title: string; action?: ReactNode }) => (
+  <div className="section-head"><h2>{title}</h2>{action}</div>
+);
+
+export const EmptyState = ({ text, action }: { text: string; action?: ReactNode }) => (
+  <div className="empty"><p className="muted">{text}</p>{action}</div>
+);
+
+/**
+ * One sheet for every "details / confirm" interaction: bottom on phones, side panel on wide screens.
+ * Sticky header with a 48 px close button (and drag-down on the header), scrolling body, Android Back and Esc close the top one.
+ */
+export function BottomSheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
+  const { t } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const drag = useRef<number | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
+    addEventListener('keydown', key);
+    const off = pushBackLayer(() => closeRef.current()); // registered once, so stacking order is the opening order
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    return () => { removeEventListener('keydown', key); off(); before?.focus?.({ preventScroll: true }); };
+  }, []);
+  // Dragging works on the header only, so scrolling the content or typing never closes the sheet.
+  const down = (e: React.PointerEvent) => { if (side || (e.target as HTMLElement).closest('button')) return; drag.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); };
+  const move = (e: React.PointerEvent) => { if (drag.current !== null && box.current) box.current.style.transform = `translateY(${Math.max(0, e.clientY - drag.current)}px)`; };
+  const up = (e: React.PointerEvent) => {
+    if (drag.current === null || !box.current) return;
+    const dy = e.clientY - drag.current; drag.current = null; box.current.style.transform = '';
+    if (dy > 90) closeRef.current();
+  };
+  return (
+    <div className="sheet-wrap">
+      <button type="button" className="sheet-backdrop" aria-label={t('sheet.close')} tabIndex={-1} onClick={onClose} />
+      <div ref={box} className={`sheet ${side ? 'side' : ''}`} role="dialog" aria-modal={!side} aria-label={title} tabIndex={-1}>
+        <div className="sheet-head" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          {!side && <span className="sheet-grip" aria-hidden />}
+          <h2>{title}</h2>
+          <button type="button" className="sheet-close" aria-label={t('sheet.close')} onClick={onClose}><X size={22} strokeWidth={2} aria-hidden /></button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  );
 }
