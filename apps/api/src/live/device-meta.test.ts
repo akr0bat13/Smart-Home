@@ -75,8 +75,8 @@ describe('switch and siren (read-only)', () => {
     const sw = ioToDevices({ id: 'sw', name: 'Switch', cls: 'SL_SW_CP3_V3', ch: { L1: 1, L2: 0, L3: null } }, link, new Date().toISOString());
     expect(sw.map((d) => [d.deviceType, d.state.on, d.stateAccuracy])).toEqual([['light', true, 'confirmed'], ['light', false, 'confirmed'], ['light', undefined, 'unknown']]);
     const si = ioToDevices({ id: 'si', name: 'Siren', cls: 'SL_SW_MJ1_V1', ch: { P1: 0 } }, { online: false, lastContactAt: null }, new Date().toISOString());
-    expect(si[0].deviceType).toBe('siren');
-    expect(si[0].stateAccuracy).toBe('unknown');
+    expect(si[0]?.deviceType).toBe('siren');
+    expect(si[0]?.stateAccuracy).toBe('unknown');
     expect([...sw, ...si].every((d) => d.capabilities.length === 0)).toBe(true);
   });
 });
