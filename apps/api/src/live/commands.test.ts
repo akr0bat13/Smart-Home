@@ -377,3 +377,9 @@ it('siren: the agent gets dev/P1/on/seconds once; a stop replaces a waiting soun
   r.hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S2', lastSeq: 0 });
   expect(await r.hub.lifesmart.take('S2', 0)).toEqual([]); // ... and not run after a reconnect
 });
+
+it('long poll: a poll that times out leaves no listener behind', async () => {
+  const r = lightRig(0);
+  for (let i = 0; i < 15; i++) await r.hub.lifesmart.take('S1', 1);
+  expect(r.hub.lifesmart.listenerCount('cmd')).toBe(0);
+});

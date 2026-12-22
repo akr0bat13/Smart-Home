@@ -25,7 +25,7 @@ export function ModeSwitch({ status }: { status: SecStatus }) {
   const [pf, setPf] = useState<{ mode: SecMode; problems: SecProblem[]; agentDown: boolean } | null>(null);
   const [err, setErr] = useState(false);
   const change = useMutation({
-    mutationFn: ({ mode, force }: { mode: SecMode; force?: boolean }) => api.securityMode(mode, force),
+    mutationFn: ({ mode, force, exclude }: { mode: SecMode; force?: boolean; exclude?: string[] }) => api.securityMode(mode, { force, exclude }),
     onSuccess: (s) => { setPf(null); setErr(false); qc.setQueryData(['security'], s); void qc.invalidateQueries({ queryKey: ['security-events'] }); },
     onError: (e, v) => {
       if (e instanceof ApiError && e.status === 409 && e.code === 'preflight') { const d = e.data as { problems: SecProblem[]; agentDown: boolean }; setPf({ mode: v.mode, ...d }); } else setErr(true);
@@ -44,8 +44,10 @@ export function ModeSwitch({ status }: { status: SecStatus }) {
             {pf.problems.map((p) => <li key={p.id} className="list-row pf-row"><strong>{p.name}</strong><span className="muted">{t(`pf.${p.reason}`)}</span></li>)}
             {pf.agentDown && <li className="list-row"><span>{t('pf.agent')}</span></li>}
           </ul>
+          {pf.problems.some((p) => p.reason === 'open') && <p className="muted">{t('pf.excludeHint')}</p>}
           <div className="pf-actions">
             <button type="button" className="btn btn-lg" onClick={() => setPf(null)}>{t('pf.cancel')}</button>
+            {pf.problems.some((p) => p.reason === 'open') && <button type="button" className="btn btn-primary btn-lg" disabled={change.isPending} onClick={() => change.mutate({ mode: pf.mode, exclude: pf.problems.filter((p) => p.reason === 'open').map((p) => p.id) })}>{t('pf.exclude')}</button>}
             <button type="button" className="btn btn-lg" disabled={change.isPending} onClick={() => change.mutate({ mode: pf.mode })}>{t('pf.retry')}</button>
             <button type="button" className="btn btn-stop btn-lg" disabled={change.isPending} onClick={() => change.mutate({ mode: pf.mode, force: true })}>{t('pf.force')}</button>
           </div>
@@ -91,7 +93,8 @@ export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string |
     <section className={`card sec-head-card ${status.state === 'alarm' ? 'sec-alarm' : ''}`} aria-label={t('sm.title')}>
       <div className="sec-mode-head">{status.state === 'alarm' ? <ShieldAlert size={26} aria-hidden /> : <ShieldCheck size={26} aria-hidden />}
         <span><strong>{t(`sm.${status.mode}`)}</strong><StatusLine status={status} /></span></div>
-      {status.mode !== 'home' && <p className="muted">{t('sm.sensors', { n: status.controlledCount })}</p>}
+      {status.mode !== 'home' && <p className="muted">{t('sm.counts', { n: status.controlledCount - status.excludedCount, m: status.excludedCount, k: status.unavailableCount })}</p>}
+      {status.excluded.length > 0 && <p className="muted">{t('sm.excluded', { list: status.excluded.map((x) => x.name).join(', ') })}</p>}
       {status.alarm && <p className="sec-warn">{t('sm.alarmBy', { device: status.alarm.device ?? '' })}</p>}
       <ModeSwitch status={status} />
       <div className="sheet-actions">

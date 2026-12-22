@@ -15,14 +15,14 @@ export function registerSecurityRoutes(app: FastifyInstance, d: { svc: SecurityS
   app.get('/api/live/security', async (req) => { const p = live(req, 'security.view'); return svc.view(p.homeId, p.userId); });
 
   app.post('/api/live/security/mode', async (req, reply) => {
-    const b = z.object({ mode: z.enum(['home', 'away', 'night']), force: z.boolean().optional() }).strict().parse(req.body);
+    const b = z.object({ mode: z.enum(['home', 'away', 'night']), force: z.boolean().optional(), exclude: z.array(z.string().min(1).max(100)).max(40).optional() }).strict().parse(req.body);
     const p = live(req, 'security.view');
     const cur = (await svc.view(p.homeId, p.userId)).mode;
     if (cur !== b.mode) { // leaving an armed mode is a disarm; entering one is an arm; away <-> night needs both
       if (b.mode !== 'home' && !d.has(req, 'security.arm')) throw new AuthError('forbidden', 'missing security.arm');
       if (cur !== 'home' && !d.has(req, 'security.disarm')) throw new AuthError('forbidden', 'missing security.disarm');
     }
-    try { await svc.setMode(p.homeId, p.name, b.mode, b.force === true); }
+    try { await svc.setMode(p.homeId, p.name, b.mode, { force: b.force === true, exclude: b.exclude }); }
     catch (e) { if (e instanceof PreflightError) return reply.code(409).send({ error: 'preflight', problems: e.problems, agentDown: e.agentDown }); throw e; }
     return svc.view(p.homeId, p.userId);
   });

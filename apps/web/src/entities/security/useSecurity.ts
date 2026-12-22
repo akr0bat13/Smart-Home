@@ -10,5 +10,12 @@ export function useSecurity() {
   return { status: on ? q.data ?? null : null, perms: snapshot?.access.permissions ?? [] };
 }
 
-export const eventText = (e: SecEvent, t: (k: string, p?: Record<string, string | number>) => string) =>
-  t(`ev.${e.kind}`, { device: e.deviceName ?? '', actor: e.actor ?? '', mode: e.mode ? t(`sm.${e.mode}`) : '' });
+type Tr = (k: string, p?: Record<string, string | number>) => string;
+/** The reason first: which mode, what kind of sensor (door or window), which one. A generic "alarm" is never the whole message. */
+export const eventText = (e: SecEvent, t: Tr) => {
+  const p = { device: e.deviceName ?? '', actor: e.actor ?? '', mode: e.mode ? t(`sm.${e.mode}`) : '' };
+  const k = e.deviceKind ?? 'unassigned';
+  return ['alarm', 'entry_delay', 'additional_open', 'reconnect_open', 'sensor_rearmed', 'sensor_excluded'].includes(e.kind) ? t(`ev.${e.kind}.${k}`, p) : t(`ev.${e.kind}`, p);
+};
+/** What happened to the siren, in words; only for alarms. */
+export const sirenLine = (e: SecEvent, t: Tr) => (e.kind === 'alarm' && e.siren ? t(`ev.siren.${e.siren === 'not_triggered' ? 'auto_off' : e.siren}`) : null);

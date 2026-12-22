@@ -42,13 +42,13 @@ export interface SecProblem { id: string; name: string; reason: 'open' | 'offlin
 export interface SecModeCfg { sensors: string[] | null; exitDelay: number; entryDelay: number; notify: boolean; sirenAuto: boolean; sirenSeconds: number }
 export interface SecStatus {
   mode: SecMode; modeAt: string; modeBy: string | null; serverTime: string; state: SecState; armedAt: string | null; entryUntil: string | null;
-  alarm: { at: string; device: string | null } | null; problems: SecProblem[]; controlledCount: number; agentOnline: boolean; unread: number;
+  alarm: { at: string; device: string | null } | null; problems: SecProblem[]; controlledCount: number; excludedCount: number; unavailableCount: number; excluded: { id: string; name: string }[]; agentOnline: boolean; unread: number;
   config: { away: SecModeCfg; night: SecModeCfg }; sensors: { id: string; name: string }[];
 }
-export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
+export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: 'door' | 'window' | 'unassigned' | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
 export const api = {
   security: () => request<SecStatus>('/live/security'),
-  securityMode: (mode: SecMode, force = false) => request<SecStatus>('/live/security/mode', 'POST', { mode, ...(force ? { force } : {}) }),
+  securityMode: (mode: SecMode, o: { force?: boolean; exclude?: string[] } = {}) => request<SecStatus>('/live/security/mode', 'POST', { mode, ...(o.force ? { force: true } : {}), ...(o.exclude?.length ? { exclude: o.exclude } : {}) }),
   securityConfig: (config: SecStatus['config']) => request<SecStatus>('/live/security/config', 'PUT', config),
   securityAlarmStop: () => request<SecStatus>('/live/security/alarm/stop', 'POST', {}),
   securityEvents: (limit = 50) => request<{ items: SecEvent[] }>(`/live/security/events?limit=${limit}`),

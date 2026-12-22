@@ -69,9 +69,10 @@ it('Away: a fresh open event of a controlled sensor raises one alarm; resends, o
   expect(s).toMatchObject({ state: 'alarm', alarm: { device: expect.stringContaining('a') } });
   expect((await kinds()).filter((k) => k === 'alarm')).toHaveLength(1);
   const first = (await call(owner, 'GET', '/api/live/security/events')).json().items.find((e: { kind: string }) => e.kind === 'alarm');
-  expect(first).toMatchObject({ mode: 'away', reason: 'door_open', siren: 'not_triggered', deviceName: 'a' }); // the automatic siren never runs
-  await shut('a'); await open('a'); // a second opening during the same alarm
+  expect(first).toMatchObject({ mode: 'away', reason: 'door_open', siren: 'auto_off', deviceName: 'a' }); // the automatic siren never runs
+  await shut('a'); await open('a'); // a second opening during the same alarm: journaled on its own, still one incident
   expect((await kinds()).filter((k) => k === 'alarm')).toHaveLength(1);
+  expect((await kinds())).toContain('additional_open');
   await agent({ ...base, snapshot: [sensor('a', 1), sensor('b', 0)] }); // reconnect: b found open
   expect((await kinds())[0]).toBe('reconnect_open');
   expect((await kinds()).filter((k) => k === 'alarm')).toHaveLength(1);
@@ -108,6 +109,48 @@ it('entry delay: disarming in time cancels it, letting it run raises the alarm; 
   expect(await kinds()).not.toContain('agent_lost');
 });
 
+it('an open window can be left out for this arming period only; it returns under guard once closed; a reopening then alarms', async () => {
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' }); await shut('a'); await shut('b');
+  await call(owner, 'PUT', '/api/live/security/config', cfg({ exitDelay: 0, entryDelay: 0 }));
+  await open('b');
+  const A = 'lifesmart:local:a', B = 'lifesmart:local:b';
+  const r = await call(owner, 'POST', '/api/live/security/mode', { mode: 'away', exclude: [A, B] }); // a is closed: only the open one can be excluded
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toMatchObject({ mode: 'away', state: 'armed', controlledCount: 2, excludedCount: 1, unavailableCount: 0, excluded: [{ id: B }] });
+  expect((await sec()).config.away.sensors).toBeNull(); // the saved list is untouched
+  await open('a'); // a different window while b is excluded: alarm
+  expect((await sec()).state).toBe('alarm');
+  await call(owner, 'POST', '/api/live/security/alarm/stop');
+  await shut('b'); // confirmed closed: back under guard
+  expect(await sec()).toMatchObject({ excludedCount: 0 });
+  expect((await kinds())).toEqual(expect.arrayContaining(['sensor_excluded', 'sensor_rearmed']));
+  await shut('a'); await open('b'); // its reopening is an alarm now
+  expect((await sec()).state).toBe('alarm');
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' });
+  await shut('b');
+  await open('b');
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'away' }).then((x) => expect(x.statusCode).toBe(409)); // open and not excluded: still asks
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'away', exclude: [B] });
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' }); // the exclusion ends with the arming period
+  await shut('b');
+  expect((await call(owner, 'POST', '/api/live/security/mode', { mode: 'away' })).json().excludedCount).toBe(0);
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' });
+});
+
+it('a pending entry delay is journaled as cancelled by a restart, never turned into an alarm', async () => {
+  await call(owner, 'PUT', '/api/live/security/config', cfg({ exitDelay: 0, entryDelay: 60 }));
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'away' });
+  await open('a');
+  expect((await sec()).state).toBe('entry_delay');
+  const home = (await ctx.db.query<{ id: string }>('select id from homes'))[0]!.id;
+  const reborn = new SecurityService(ctx.db, { devices: () => hub.devices(), agentOnline: () => true });
+  reborn.start(async () => home, 3_600_000);
+  await wait(200); reborn.stop();
+  expect((await kinds())[0]).toBe('entry_cancelled');
+  expect((await sec()).alarm).toBeNull();
+  await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' }); await shut('a');
+});
+
 it('exit delay is a grace period, the journal and read marks work, mode changes are audited', async () => {
   await call(owner, 'POST', '/api/live/security/mode', { mode: 'home' }); await shut('a');
   await call(owner, 'PUT', '/api/live/security/config', cfg({ exitDelay: 30, entryDelay: 0 }));
@@ -131,7 +174,10 @@ it('pure rules: unavailable or unknown sensors are listed, never skipped; entry 
   expect(triggers(t)).toBe('start');
   expect(triggers({ ...t, source: 'snapshot' })).toBe('reconnect');
   expect(triggers({ ...t, open: false })).toBeNull();
-  expect(triggers({ ...t, alarmActive: true })).toBeNull();
   expect(triggers({ ...t, mode: 'home' })).toBeNull();
+  expect(triggers({ ...t, alarmActive: true })).toBe('additional');
+  expect(triggers({ ...t, sequenceRunning: true })).toBe('additional');
+  expect(triggers({ ...t, excluded: ['x'] })).toBeNull();
+  expect(problemsOf(DEFAULT_CFG.away, ds, ['op', 'off']).map((p) => p.name)).toEqual(['off', 'old', 'unk']); // an excluded sensor is exempt only while open
   expect(triggers({ ...t, at: new Date(Date.now() - 120_000).toISOString() })).toBeNull();
 });

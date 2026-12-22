@@ -72,7 +72,7 @@ export class LifeSmartStore extends EventEmitter {
     };
     let got = ready();
     if (!got.length && waitMs > 0) {
-      await new Promise<void>((res) => { const t = setTimeout(done, waitMs); function done() { clearTimeout(t); res(); } this.once('cmd', done); });
+      await new Promise<void>((res) => { const t = setTimeout(() => done(), waitMs); const done = () => { clearTimeout(t); this.off('cmd', done); res(); }; this.once('cmd', done); }); // the listener is removed on timeout too: a long poll every 50 s used to leave one behind
       got = ready();
     }
     return got.map(({ id, dev, ch, on, sec, expiresAt }) => ({ id, dev, ch, on, ...(sec ? { sec } : {}), expiresAt }));

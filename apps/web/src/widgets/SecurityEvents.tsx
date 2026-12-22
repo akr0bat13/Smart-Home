@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../shared/api/client';
-import { eventText, useSecurity } from '../entities/security/useSecurity';
+import { eventText, sirenLine, useSecurity } from '../entities/security/useSecurity';
 import { useT } from '../shared/i18n';
 import { fmtStamp } from '../shared/lib/format';
 
@@ -25,7 +25,7 @@ export function SecurityEvents({ onOpen }: { onOpen: () => void }) {
           <div key={e.id} className="ev-row">
             <span className="muted">{fmtStamp(e.at, lang, status.serverTime)}{e.silent ? ` · ${t('ev.silent')}` : ''}{!e.read && <> · <span className="ev-new">{t('ev.unread')}</span></>}</span>
             <span>{e.deviceKey && e.kind !== 'siren_on' && e.kind !== 'siren_off' ? <Link to={`/security?device=${encodeURIComponent(e.deviceKey)}`} onClick={onOpen}>{eventText(e, t)}</Link> : eventText(e, t)}</span>
-            {e.kind === 'alarm' && e.siren === 'not_triggered' && <span className="muted">{t('ev.sirenNot')}</span>}
+            {sirenLine(e, t) && <span className="muted">{sirenLine(e, t)}</span>}
           </div>))}</div>)}
     </section>
   );

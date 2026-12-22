@@ -27,10 +27,11 @@ export const controlled = (cfg: ModeCfg, devices: Device[]) => devices.filter((d
 
 export type Problem = { id: string; name: string; reason: 'open' | 'offline' | 'stale' | 'unknown' };
 /** What stops a clean arming. Nothing is dropped silently: every controlled sensor that is open or not trustworthy is listed. */
-export function problemsOf(cfg: ModeCfg, devices: Device[]): Problem[] {
+export function problemsOf(cfg: ModeCfg, devices: Device[], excluded: string[] = []): Problem[] {
   const out: Problem[] = [];
   for (const d of controlled(cfg, devices)) {
-    const reason = d.availability !== 'online' ? 'offline' : d.stale ? 'stale' : typeof d.state.open !== 'boolean' ? 'unknown' : d.state.open ? 'open' : null;
+    // a temporarily excluded sensor is only exempt while it is open; if it becomes unavailable that is still reported
+    const reason = d.availability !== 'online' ? 'offline' : d.stale ? 'stale' : typeof d.state.open !== 'boolean' ? 'unknown' : d.state.open && !excluded.includes(d.id) ? 'open' : null;
     if (reason) out.push({ id: d.id, name: d.name, reason });
   }
   return out;
@@ -47,9 +48,10 @@ export function stateOf(i: { mode: SecMode; armedAt: number; now: number; alarm:
 }
 
 /** Should this sensor change start an alarm sequence? Only a fresh, real "opened" event of a controlled sensor after the exit delay. */
-export function triggers(i: { mode: SecMode; cfg: ModeCfg | null; armedAt: number; now: number; id: string; open: boolean; at: string; source: 'event' | 'snapshot'; alarmActive: boolean }): 'start' | 'reconnect' | null {
-  if (i.mode === 'home' || !i.cfg || !i.open || (i.cfg.sensors !== null && !i.cfg.sensors.includes(i.id))) return null;
+export function triggers(i: { mode: SecMode; cfg: ModeCfg | null; armedAt: number; now: number; id: string; open: boolean; at: string; source: 'event' | 'snapshot'; alarmActive: boolean; sequenceRunning?: boolean; excluded?: string[] }): 'start' | 'additional' | 'reconnect' | null {
+  if (i.mode === 'home' || !i.cfg || !i.open || (i.cfg.sensors !== null && !i.cfg.sensors.includes(i.id)) || i.excluded?.includes(i.id)) return null;
   if (i.source === 'snapshot') return 'reconnect';            // found open after a reconnect: informative, not an intrusion
-  if (i.alarmActive || i.now < i.armedAt) return null;         // one alarm per arming; the exit delay is a grace period
-  return i.now - Date.parse(i.at) <= FRESH_MS ? 'start' : null; // an old event is never an alarm
+  if (i.now < i.armedAt || i.now - Date.parse(i.at) > FRESH_MS) return null; // the exit delay is a grace period; an old event is never an alarm
+  return i.alarmActive || i.sequenceRunning ? 'additional' : 'start'; // later openings are journaled on their own, the incident stays one
 }
+export const unavailableOf = (ps: Problem[]) => ps.filter((p) => p.reason !== 'open');
