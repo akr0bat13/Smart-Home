@@ -131,8 +131,8 @@ export class Scheduler {
         if (s.enabled_at && Date.parse(s.enabled_at) > planned) continue; // enabled after its planned time: not late, not missed
         const late = now - planned > GRACE_MS;
         const id = randomUUID();
-        const claimed = await this.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_id, schedule_name, planned_for, result, minutes) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id`,
-          [id, home.id, s.id, s.name, new Date(planned).toISOString(), late ? 'skipped_unavailable' : 'error', s.minutes]);
+        const claimed = await this.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_id, schedule_name, planned_for, result, minutes, detail) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning id`,
+          [id, home.id, s.id, s.name, new Date(planned).toISOString(), late ? 'skipped_unavailable' : 'error', s.minutes, late ? null : 'прервано: перезапуск сервера или сбой до завершения запуска']); // overwritten when the run ends; if it stays, the process died mid-run
         if (!claimed.length || late) continue; // already handled (restart, parallel tick) or missed: never run late
         const { result, detail } = await this.execute(home.id, s, planned, now, getWx);
         await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [id, result, detail ?? null]);
