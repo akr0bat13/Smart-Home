@@ -600,3 +600,4 @@ input:-webkit-autofill, input:-webkit-autofill:focus, textarea:-webkit-autofill,
 :where(input, select, textarea):disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 .field + .field, .field + .check { margin-top: 12px; }
+.token-once { display: block; word-break: break-all; padding: 8px 10px; margin: 0 0 12px; border-radius: 8px; background: var(--surface-2, rgba(0,0,0,.06)); font-size: 13px; user-select: all; }

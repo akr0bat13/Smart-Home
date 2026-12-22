@@ -16,7 +16,7 @@ export function integrationView(id: IntgId, { devices, gateway, conn, appStale }
   const base = { id, devices: own, lastSyncAt: conn?.lastSyncAt ?? null, error: conn?.error ?? null, configured: !!conn?.hasCredentials };
   const view = (state: IntgState, over: Partial<IntgView> = {}): IntgView => ({ ...base, deviceCount: id === 'homeassistant' ? null : own.length || (conn?.deviceCount ?? null), state, ...over });
   if (conn?.status === 'auth_required') return view('auth');
-  if (conn?.status === 'pending_approval') return view('pending');
+  if (conn?.status === 'pending_approval' && own.length === 0) return view('pending');
   if (conn?.status === 'connecting') return view('connecting');
   if (id === 'homeassistant') {
     if (!gateway) return view(conn?.status === 'error' ? 'error' : conn?.status === 'connected' ? 'connected' : 'none');

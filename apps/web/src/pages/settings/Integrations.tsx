@@ -17,8 +17,7 @@ const LINK: Record<string, string> = { ac: '/climate', camera: '/security', door
 function useViews() {
   const { snapshot, stale } = useHome();
   const q = useQuery({ queryKey: ['integrations'], queryFn: api.integrations, enabled: !!snapshot?.access.permissions.includes('integrations.view'), retry: 0 });
-  const gateway = snapshot?.integrations.find((i) => i.id === 'homeassistant');
-  const views = ORDER.map((id) => integrationView(id, { devices: snapshot?.devices ?? [], gateway, conn: q.data?.items.find((c) => c.id === id), appStale: stale }));
+  const views = ORDER.map((id) => integrationView(id, { devices: snapshot?.devices ?? [], gateway: snapshot?.integrations.find((i) => i.id === (id === 'lifesmart' ? 'lifesmart' : 'homeassistant')), conn: q.data?.items.find((c) => c.id === id), appStale: stale }));
   return { views, q, canManage: !!snapshot?.access.permissions.includes('integrations.manage') };
 }
 
@@ -39,6 +38,35 @@ export function Integrations() {
         ))}
       </Card>
     </SettingsSubpage>
+  );
+}
+
+function LifeSmartAgent({ canManage, when }: { canManage: boolean; when: (iso: string | null) => string }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['ls-agent'], queryFn: api.lsAgent, retry: 0, refetchInterval: 30_000 });
+  const [shown, setShown] = useState<string | null>(null);
+  const make = useMutation({ mutationFn: api.lsAgentToken, onSuccess: (r) => { setShown(r.token); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
+  const revoke = useMutation({ mutationFn: api.lsAgentRevoke, onSuccess: () => { setShown(null); return qc.invalidateQueries({ queryKey: ['ls-agent'] }); } });
+  if (!q.data) return null;
+  const { token, link, retentionDays } = q.data;
+  return (
+    <Card title={t('ls.agent')}>
+      <dl className="kv">
+        <dt>{t('ls.mode')}</dt><dd>{t('ls.modeLocal')}</dd>
+        <dt>{t('ls.agentLink')}</dt><dd>{!link ? t('ls.noAgent') : link.online || link.hub === 'auth' ? t('ls.agentOn') : t('ls.agentOff')}</dd>
+        {link && <><dt>{t('ls.hub')}</dt><dd>{t(`ls.hub${link.hub === 'up' ? 'Up' : link.hub === 'auth' ? 'Auth' : 'Down'}`)}</dd>
+          <dt>{t('ls.lastSnapshot')}</dt><dd>{when(link.lastSnapshotAt)}</dd></>}
+        <dt>{t('ls.retention')}</dt><dd>{t('ls.days', { n: String(retentionDays) })}</dd>
+        <dt>{t('ls.token')}</dt><dd>{token ? `${t('ls.tokenSince')} ${when(token.createdAt)}` : t('ls.tokenNone')}</dd>
+      </dl>
+      {shown && <><p className="muted">{t('ls.tokenShown')}</p><code className="token-once" data-testid="ls-token">{shown}</code></>}
+      <p className="muted">{t('ls.tokenNote')}</p>
+      {canManage && <div className="sheet-actions">
+        <button type="button" className="btn btn-lg" disabled={make.isPending} onClick={() => make.mutate()}>{t(token ? 'ls.replace' : 'ls.create')}</button>
+        {token && <button type="button" className="btn btn-stop btn-lg" disabled={revoke.isPending} onClick={() => revoke.mutate()}>{t('ls.revoke')}</button>}
+      </div>}
+    </Card>
   );
 }
 
@@ -68,6 +96,7 @@ export function IntegrationDetails() {
         <p className="muted">{t(`intg.hint.${v.state}`)}</p>
         {v.error && <p className="intg-error" role="status">{v.error}</p>}
       </Card>
+      {v.id === 'lifesmart' && <LifeSmartAgent canManage={canManage} when={when} />}
       {v.id === 'homeassistant' && <p className="muted">{t('intg.gatewayNote')}</p>}
       {v.id !== 'homeassistant' && (
         <SettingsGroup title={t('intg.devices')}>

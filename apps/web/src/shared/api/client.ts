@@ -35,6 +35,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   return data as T;
 }
 
+export interface LsAgent { token: { createdAt: string; lastUsedAt: string | null } | null; link: { online: boolean; hub: 'up' | 'down' | 'auth'; lastContactAt: string | null; lastSnapshotAt: string | null; version: string; deviceCount: number } | null; retentionDays: number }
 export const api = {
   myAccess: () => request<{ expiresAt: string | null; rooms: { limited: boolean; count: number }; devices: { allowed: number; denied: number } }>('/me/access'),
   snapshot: () => request<Snapshot>('/snapshot'),
@@ -67,6 +68,10 @@ export const api = {
   memberResetLink: (id: string) => request<{ token: string; expiresInMinutes: number }>(`/members/${id}/reset-link`, 'POST', {}),
   memberSessions: (id: string) => request<SessionRow[]>(`/members/${id}/sessions`),
   integrations: () => request<{ encryptionReady: boolean; items: ProviderConnection[] }>('/integrations'),
+  lsAgent: () => request<LsAgent>('/integrations/lifesmart/agent'),
+  lsAgentToken: () => request<{ token: string }>('/integrations/lifesmart/agent-token', 'POST', {}),
+  lsAgentRevoke: () => request<unknown>('/integrations/lifesmart/agent-token', 'DELETE'),
+  sensorEvents: (device: string) => request<{ items: { id: string; kind: 'open' | 'closed'; at: string; source: string }[] }>(`/live/sensor-events?device=${encodeURIComponent(device)}&limit=30`),
   disconnectIntegration: (id: string) => request<unknown>(`/integrations/${id}/credentials`, 'DELETE'),
   invitations: () => request<Invitation[]>('/invitations'),
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),

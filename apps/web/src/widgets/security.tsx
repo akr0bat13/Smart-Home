@@ -1,3 +1,6 @@
+import { Fragment } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../shared/api/client';
 import { ChevronRight, DoorClosed, DoorOpen, Video, VideoOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useHome } from '../shared/api/home';
@@ -9,6 +12,7 @@ import { BottomSheet } from '../shared/ui';
 export type Door = 'error' | 'offline' | 'stale' | 'unknown' | 'open' | 'closed';
 const batteryOf = (d: Device) => { const b = (d.state as { batteryPct?: unknown }).batteryPct; return typeof b === 'number' ? b : null; };
 const voltsOf = (d: Device) => { const v = (d.state as { batteryVolts?: unknown }).batteryVolts; return typeof v === 'number' ? v : null; };
+const changedOf = (d: Device) => { const c = (d.state as { changedAt?: unknown }).changedAt; return typeof c === 'string' ? c : undefined; };
 const errorOf = (d: Device) => { const e = (d.state as { error?: unknown }).error; return typeof e === 'string' && e ? e : null; };
 /** The single place that decides what a door sensor state means. An unknown value is never read as open or closed. */
 export function doorOf(d: Device): Door {
@@ -52,6 +56,12 @@ export function DoorSensorCard({ device, onOpen }: { device: Device; onOpen: () 
   );
 }
 
+function History({ device, at }: { device: Device; at: (iso?: string) => string | null }) {
+  const { t } = useT();
+  const q = useQuery({ queryKey: ['sensor-events', device.id], queryFn: () => api.sensorEvents(device.id), retry: 0 });
+  if (!q.data?.items.length) return null;
+  return <><h4>{t('sec.history')}</h4><dl className="kv">{q.data.items.map((e) => <Fragment key={e.id}><dt>{at(e.at)}</dt><dd>{t(`sec.state.${e.kind}`)}</dd></Fragment>)}</dl></>;
+}
 /** Read-only panel: a door sensor reports, it has no power switch and no lock control. */
 export function SensorSheet({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t, lang } = useT();
@@ -69,8 +79,10 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
         <dt>{t('sec.connection')}</dt><dd>{conn}</dd>
         {b !== null && <><dt>{t('sec.battery')}</dt><dd>{b}%</dd></>}
         {b === null && v !== null && <><dt>{t('sec.battery')}</dt><dd>{v.toFixed(2)} {t('sec.volt')}</dd></>}
+        {at(changedOf(device)) && <><dt>{t('sec.changed')}</dt><dd>{at(changedOf(device))}</dd></>}
         {at(device.syncedAt) && <><dt>{t('sec.synced')}</dt><dd>{at(device.syncedAt)}</dd></>}
       </dl>
+      {device.connectionType === 'local' && <><p className="muted">{t('sec.hubNote')}</p><History device={device} at={at} /></>}
       <details className="about"><summary>{t('climate.about')}</summary>
         <dl className="kv"><dt>{t('rooms.device')}</dt><dd>{[device.manufacturer, device.model].filter(Boolean).join(' ') || '—'}</dd>
           <dt>{t('climate.connection')}</dt><dd>{t(`conn.${device.connectionType}`)}</dd></dl></details>
