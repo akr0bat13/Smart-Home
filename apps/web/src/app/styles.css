@@ -553,8 +553,8 @@ div.srow { cursor: default; }
 .srow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .srow.is-disabled { opacity: .5; cursor: not-allowed; }
 .srow-danger strong { color: var(--bad); }
-.istatus { display: inline-flex; margin-top: 2px; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-.istatus i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.istatus { display: inline-flex; margin-top: 2px; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: normal; text-align: left; }
+.istatus i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .istatus-good i { background: var(--accent); } .istatus-good { color: var(--ink); }
 .istatus-warn i { background: var(--bad); } .istatus-warn { color: var(--bad); }
 .choice-list { display: grid; gap: 8px; }

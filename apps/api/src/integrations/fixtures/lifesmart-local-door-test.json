@@ -1,0 +1,27 @@
+{
+  "note": "Trimmed from the owner's real read-only run of 2026-12-22 (12:02-12:04 Bangkok). Device ids replaced by dev1..dev13; user tag in the siren record removed. Sub-second times of the 5CUBE bounce are inferred from the hub counter (~8 units per second). The 1CUBE close really was never reported.",
+  "devices": [
+    { "id": "dev4", "name": "1CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 154, "rv": 3.08, "type": 79 } } },
+    { "id": "dev2", "name": "2CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 152, "rv": 3.04, "type": 79 } } },
+    { "id": "dev13", "name": "3CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 151, "rv": 3.02, "type": 79 } } },
+    { "id": "dev12", "name": "4CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 0, "type": 0 }, "V": { "val": 152, "rv": 3.04, "type": 79 } } },
+    { "id": "dev11", "name": "5CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 154, "rv": 3.08, "type": 79 } } },
+    { "id": "dev9", "name": "6CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 0, "type": 0 }, "V": { "val": 147, "rv": 2.94, "type": 79 } } },
+    { "id": "dev8", "name": "7CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 153, "rv": 3.06, "type": 79 } } },
+    { "id": "dev7", "name": "8CUBE Door/Window Sensor", "cls": "SL_SC_BG_V1", "channels": { "G": { "val": 1, "type": 1 }, "V": { "val": 152, "rv": 3.04, "type": 79 } } },
+    { "id": "dev1", "name": "Smart Light Switch", "cls": "SL_SW_CP3_V3", "channels": { "L1": { "val": 0, "type": 128 }, "L2": { "val": 0, "type": 128 }, "L3": { "val": 0, "type": 128 } } },
+    { "id": "dev3", "name": "siren!!", "cls": "SL_SW_MJ1_V1", "channels": { "P1": { "val": 0, "type": 128 } } }
+  ],
+  "events": [
+    { "at": "2026-12-22T05:02:32.000Z", "id": "dev4", "channel": "G", "chg": { "val": 0, "type": 0 } },
+    { "at": "2026-12-22T05:02:32.000Z", "id": "dev4", "channel": "V", "chg": {} },
+    { "at": "2026-12-22T05:02:34.000Z", "id": "dev1", "channel": "L1", "chg": {} },
+    { "at": "2026-12-22T05:03:04.000Z", "id": "dev3", "channel": "P1", "chg": {} },
+    { "at": "2026-12-22T05:03:20.000Z", "id": "dev11", "channel": "G", "chg": { "val": 0, "type": 0 } },
+    { "at": "2026-12-22T05:03:37.000Z", "id": "dev11", "channel": "G", "chg": { "val": 1, "type": 1 } },
+    { "at": "2026-12-22T05:03:38.000Z", "id": "dev11", "channel": "G", "chg": { "val": 0, "type": 0 } },
+    { "at": "2026-12-22T05:03:38.250Z", "id": "dev11", "channel": "G", "chg": { "val": 1, "type": 1 } },
+    { "at": "2026-12-22T05:03:54.000Z", "id": "dev8", "channel": "G", "chg": { "val": 0, "type": 0 } },
+    { "at": "2026-12-22T05:04:09.000Z", "id": "dev8", "channel": "G", "chg": { "val": 1, "type": 1 } }
+  ]
+}
