@@ -29,12 +29,13 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
 }) {
   const { db, store } = d;
   let lastPrune = 0;
+  const usedAt = new Map<string, number>();
 
   const agentHome = async (req: FastifyRequest) => {
     const m = /^Bearer (lsa_[A-Za-z0-9_-]{20,80})$/.exec(req.headers.authorization ?? '');
     const row = m ? (await db.query<{ id: string; home_id: string }>('select id, home_id from agent_tokens where token_hash = $1 and provider = $2 and revoked_at is null', [hash(m[1]!), 'lifesmart']))[0] : undefined;
     if (!row) throw new HttpError(401, 'invalid_agent_token');
-    await db.query('update agent_tokens set last_used_at = now() where id = $1', [row.id]);
+    if (Date.now() - (usedAt.get(row.id) ?? 0) > 60_000) { usedAt.set(row.id, Date.now()); await db.query('update agent_tokens set last_used_at = now() where id = $1', [row.id]); } // at most one write a minute, however many polls
     return row.home_id;
   };
 
