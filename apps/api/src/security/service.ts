@@ -3,7 +3,9 @@ import type { Db } from '../db/index.js';
 import { cfgOf, configSchema, controlled, problemsOf, stateOf, triggers, unavailableOf, type Problem, type SecConfig, type SecMode } from './rules.js';
 
 export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: string | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
-interface Row { mode: SecMode; mode_at: Date; mode_by: string | null; config: Partial<SecConfig>; alarm_at: Date | null; alarm_device: string | null; excluded: string[]; entry_until: Date | null; entry_device: string | null }
+interface Row { mode: SecMode; mode_at: Date; mode_by: string | null; config: Partial<SecConfig>; alarm_at: Date | null; alarm_device: string | null; alarm_siren: string | null; excluded: string[]; entry_until: Date | null; entry_device: string | null }
+/** What a start attempt of the siren came to; anything but 'on' is shown to the owner with its reason. */
+export type SirenResult = 'on' | 'failed' | 'unavailable_offline' | 'unavailable_disabled' | 'unavailable_locked' | 'unavailable_none';
 export class PreflightError extends Error { constructor(public problems: Problem[], public agentDown: boolean) { super('preflight'); } }
 const MAX_EXTRA_PER_10_MIN = 20; // protects the journal and the notification list from a flapping sensor
 
@@ -16,14 +18,15 @@ export class SecurityService {
   private entry = new Map<string, { until: number; timer: NodeJS.Timeout }>();
   private wasOnline: boolean | null = null;
   private timer: NodeJS.Timeout | null = null;
-  constructor(private db: Db, private o: { devices: () => Device[]; agentOnline: () => boolean; now?: () => number }) {}
+  constructor(private db: Db, private o: { devices: () => Device[]; agentOnline: () => boolean; now?: () => number; sirenOn?: (seconds: number) => Promise<SirenResult>; sirenOff?: () => Promise<unknown> }) {}
   private now = () => (this.o.now ?? Date.now)();
   private nameOf = (id: string, fallback: string) => this.o.devices().find((x) => x.id === id)?.name ?? fallback; // the name the household sees, renames included
+  private kindOfName = (name: string | null) => { const d = this.o.devices().find((x) => x.name === name); return d ? this.kindOf(d.id) : 'unassigned'; };
   private kindOf = (id: string) => { const k = (this.o.devices().find((x) => x.id === id)?.state as { userKind?: unknown } | undefined)?.userKind; return k === 'door' || k === 'window' ? k : 'unassigned'; };
 
   private async row(homeId: string): Promise<Row> {
     await this.db.query('insert into security_settings (home_id) values ($1) on conflict do nothing', [homeId]);
-    return (await this.db.query<Row & Record<string, unknown>>('select mode, mode_at, mode_by, config, alarm_at, alarm_device, excluded, entry_until, entry_device from security_settings where home_id = $1', [homeId]))[0] as Row;
+    return (await this.db.query<Row & Record<string, unknown>>('select mode, mode_at, mode_by, config, alarm_at, alarm_device, alarm_siren, excluded, entry_until, entry_device from security_settings where home_id = $1', [homeId]))[0] as Row;
   }
 
   async log(homeId: string, e: { kind: string; deviceKey?: string | null; deviceName?: string | null; reason?: string | null; actor?: string | null; siren?: string | null; dedupe?: string | null; mode?: SecMode; silent?: boolean; details?: object }) {
@@ -51,7 +54,7 @@ export class SecurityService {
       state: stateOf({ mode: r.mode, armedAt, now, alarm: !!r.alarm_at, entryUntil: entry?.until ?? null, agentOnline, problems }),
       armedAt: r.mode !== 'home' && now < armedAt ? new Date(armedAt).toISOString() : null,
       entryUntil: entry && entry.until > now ? new Date(entry.until).toISOString() : null,
-      alarm: r.alarm_at ? { at: r.alarm_at.toISOString(), device: r.alarm_device } : null,
+      alarm: r.alarm_at ? { at: r.alarm_at.toISOString(), device: r.alarm_device, deviceKind: this.kindOfName(r.alarm_device), mode: r.mode, siren: r.alarm_siren } : null,
       problems, controlledCount: all.length, excludedCount: excluded.length, unavailableCount: unavailableOf(problems).length,
       excluded: excluded.map((d) => ({ id: d.id, name: d.name })), agentOnline, unread,
       config: { away: cfgOf(r.config, 'away'), night: cfgOf(r.config, 'night') },
@@ -78,7 +81,8 @@ export class SecurityService {
     }
     for (const x of this.entry.values()) clearTimeout(x.timer);
     this.entry.clear();
-    await this.db.query('update security_settings set mode = $2, mode_at = now(), mode_by = $3, alarm_at = null, alarm_device = null, excluded = $4, entry_until = null, entry_device = null where home_id = $1', [homeId, mode, actor, JSON.stringify(exclude)]);
+    if (r.alarm_at || r.alarm_siren) void this.o.sirenOff?.().catch(() => undefined); // leaving the mode cancels a waiting start and stops a sounding siren if it can be reached
+    await this.db.query('update security_settings set mode = $2, mode_at = now(), mode_by = $3, alarm_at = null, alarm_device = null, alarm_siren = null, excluded = $4, entry_until = null, entry_device = null where home_id = $1', [homeId, mode, actor, JSON.stringify(exclude)]);
     const cfg = mode === 'home' ? null : cfgOf(r.config, mode);
     await this.log(homeId, { kind: 'mode_changed', mode, actor, reason: r.mode, silent: false, details: cfg ? { watched: controlled(cfg, devices).filter((d) => !exclude.includes(d.id)).map((d) => d.name), excluded: exclude.map((id) => this.nameOf(id, id)), exitDelay: cfg.exitDelay, entryDelay: cfg.entryDelay } : {} }); // reason = the previous mode
     for (const id of exclude) await this.log(homeId, { kind: 'sensor_excluded', deviceKey: id, deviceName: this.nameOf(id, id), mode, actor, reason: 'open_at_arming', silent: false });
@@ -95,7 +99,8 @@ export class SecurityService {
     await this.row(homeId);
     for (const x of this.entry.values()) clearTimeout(x.timer);
     this.entry.clear();
-    await this.db.query('update security_settings set alarm_at = null, alarm_device = null, entry_until = null, entry_device = null where home_id = $1', [homeId]);
+    void this.o.sirenOff?.().catch(() => undefined);
+    await this.db.query('update security_settings set alarm_at = null, alarm_device = null, alarm_siren = null, entry_until = null, entry_device = null where home_id = $1', [homeId]);
     await this.log(homeId, { kind: 'alarm_cleared', actor, reason: 'manual' });
   }
 
@@ -139,9 +144,21 @@ export class SecurityService {
   }
 
   private async raise(homeId: string, e: { deviceKey: string; deviceName: string; mode: SecMode; reason: string; dedupe: string | null }) {
-    await this.db.query('update security_settings set alarm_at = now(), alarm_device = $2, entry_until = null, entry_device = null where home_id = $1 and alarm_at is null', [homeId, e.deviceName]);
-    // 'auto_off' is a fact, not a promise: automatic sounding is locked (stage 4), so the alarm never starts the siren
-    await this.log(homeId, { kind: 'alarm', ...e, siren: 'auto_off', dedupe: e.dedupe ? `alarm:${e.dedupe}` : null });
+    const cfg = cfgOf((await this.row(homeId)).config, e.mode === 'home' ? 'away' : e.mode);
+    const first = await this.db.query('update security_settings set alarm_at = now(), alarm_device = $2, alarm_siren = $3, entry_until = null, entry_device = null where home_id = $1 and alarm_at is null returning home_id', [homeId, e.deviceName, cfg.sirenAuto && this.o.sirenOn ? 'starting' : 'auto_off']);
+    const wantSiren = first.length > 0 && cfg.sirenAuto && !!this.o.sirenOn && e.mode !== 'home'; // one start per incident, never in Home
+    await this.log(homeId, { kind: 'alarm', ...e, siren: wantSiren ? 'starting' : 'auto_off', dedupe: e.dedupe ? `alarm:${e.dedupe}` : null });
+    if (wantSiren) void this.startSiren(homeId, e.deviceKey, e.deviceName, e.mode, cfg.sirenSeconds); // not awaited: the agent's own request must not wait for the siren
+  }
+
+  private async startSiren(homeId: string, deviceKey: string, deviceName: string, mode: SecMode, seconds: number) {
+    let res: SirenResult;
+    try { res = await this.o.sirenOn!(seconds); } catch { res = 'failed'; }
+    const still = (await this.row(homeId)).alarm_at; // the owner may have switched the guard off meanwhile: then the stop already went out
+    await this.db.query("update security_events set siren = $2 where id = (select max(id) from security_events where home_id = $1 and kind = 'alarm')", [homeId, res]);
+    if (still) await this.db.query('update security_settings set alarm_siren = $2 where home_id = $1', [homeId, res]);
+    if (res === 'on') await this.log(homeId, { kind: 'siren_on', deviceKey, deviceName: 'siren', mode, reason: 'alarm', siren: 'on', details: { seconds } });
+    else await this.log(homeId, { kind: 'siren_failed', mode, reason: res, siren: res });
   }
 
   /** At start-up: an entry delay that was pending when the process ended is cancelled, and says so. Then watches the agent link while armed. */

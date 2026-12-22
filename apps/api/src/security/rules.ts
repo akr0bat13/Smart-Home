@@ -5,14 +5,17 @@ export type SecMode = 'home' | 'away' | 'night';
 export const ARMED: readonly SecMode[] = ['away', 'night'];
 export const FRESH_MS = 60_000;           // an open event older than this is history, never an alarm
 export const MAX_DELAY_S = 120;
-/** The automatic siren stays locked until a safe stop on link loss is proven (stage 4). The setting is stored, the engine never uses it. */
-export const AUTO_SIREN_UNLOCKED = false;
+/**
+ * Automatic siren: unlocked after the owner's physical test (22.12.2026): a 5 s sounding ended by itself after 5 s, i.e. by the relay's own timer
+ * (the agent's own OFF comes later, at N+2 s), and the stop button silenced it at once. Only the tested duration is allowed; raise it only after a longer physical test.
+ */
+export const AUTO_SIREN_MAX_S = 5;
 
 export const modeCfgSchema = z.object({
   sensors: z.array(z.string().min(1).max(100)).max(40).nullable(), // null = every door/window sensor
   exitDelay: z.number().int().min(0).max(MAX_DELAY_S), entryDelay: z.number().int().min(0).max(MAX_DELAY_S),
-  notify: z.boolean(), sirenAuto: z.boolean(), sirenSeconds: z.number().int().min(1).max(10),
-}).strict().refine((c) => !c.sirenAuto || AUTO_SIREN_UNLOCKED, { message: 'automatic siren is locked' });
+  notify: z.boolean(), sirenAuto: z.boolean(), sirenSeconds: z.number().int().min(1).max(AUTO_SIREN_MAX_S),
+}).strict();
 export type ModeCfg = z.infer<typeof modeCfgSchema>;
 export const DEFAULT_CFG: Record<'away' | 'night', ModeCfg> = {
   away: { sensors: null, exitDelay: 30, entryDelay: 30, notify: true, sirenAuto: false, sirenSeconds: 5 },

@@ -162,7 +162,18 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
   registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
-  const security = new SecurityService(db, { devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online() });
+  // The automatic siren goes through the same checks as a tap: global lock, the owner's switch, a reachable siren. Nothing else may start it.
+  const sirenRun = async (homeId: string, on: boolean, seconds?: number) => {
+    const device = hub.devices().find((d) => d.deviceType === 'siren' && d.integrationId === 'lifesmart');
+    if (!device) return 'unavailable_none' as const;
+    if (on && globalLock()) return 'unavailable_locked' as const;
+    if (on && !(await enabledCapabilities(db, homeId)).includes('lifesmart.siren')) return 'unavailable_disabled' as const;
+    if (device.availability !== 'online' || device.stale) return 'unavailable_offline' as const;
+    try { return (await runLiveCommand(hub, device, { type: 'siren_power', on, ...(seconds ? { seconds } : {}) })) === 'confirmed' ? 'on' as const : 'failed' as const; } catch { return 'failed' as const; }
+  };
+  const homeOf = async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? '';
+  const security = new SecurityService(db, { devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online(),
+    sirenOn: async (s) => sirenRun(await homeOf(), true, s), sirenOff: async () => sirenRun(await homeOf(), false) });
   security.start(async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? null);
   app.addHook('onClose', async () => security.stop());
   registerSecurityRoutes(app, { svc: security, needUser, has: (req, perm) => effectivePermissions(who(req)).has(perm) });

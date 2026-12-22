@@ -16,3 +16,12 @@
 | Internet lost | Same as agent stopped for new commands; a running sounding ends by the relay timer (unproven) or the agent's OFF (the agent runs locally, so this part works without internet). |
 | Backend restart | Nothing is remembered as "sounding" on the server; commands live 30 s and are not replayed after a reconnect. Entry delays are cancelled. |
 Decision: the server refuses `sirenAuto: true`; alarms record "auto siren off". Unlock needs the owner's physical test: short impulse, then stop the agent / cut the network and measure the real sounding time.
+
+## Automatic siren (unlocked 22.12.2026)
+
+Unlocked after the owner's physical test: a 5 s sounding ended by itself after 5 s and the stop button silenced it at once.
+- Per mode (Away, Night): switch `sirenAuto` (default OFF) and `sirenSeconds` 1–5 (server rejects more: only the tested time is allowed). Never in Home.
+- Goes through the same checks as a tap: global lock, owner switch "lifesmart.siren", siren online. If any fails, the alarm and notification stay and the alarm card/journal say why (`unavailable_*`).
+- One start per incident. Switching the guard off or "clear alarm" sends a stop.
+- Command TTL 30 s, bound to the agent session: a command that was not taken is never played after a reconnect.
+- Open check: the independent relay timer with the agent *stopped* (test B) is confirmed by the owner only indirectly; the first automatic physical run needs the owner's separate approval.

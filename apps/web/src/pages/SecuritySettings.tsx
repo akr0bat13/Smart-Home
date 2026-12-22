@@ -27,7 +27,9 @@ function ModeForm({ mode, cfg, sensors, disabled, onChange }: { mode: 'away' | '
       </fieldset>
       {delay('exitDelay', t('cfg.exit'))}{delay('entryDelay', t('cfg.entry'))}
       <ToggleRow label={t('cfg.notify')} checked={cfg.notify} disabled={disabled} onChange={(v) => onChange({ ...cfg, notify: v })} />
-      <ToggleRow label={t('cfg.siren')} hint={t('cfg.sirenLocked')} checked={false} disabled onChange={() => undefined} />
+      <ToggleRow label={t('cfg.siren')} hint={t('cfg.sirenHint')} checked={cfg.sirenAuto} disabled={disabled} onChange={(v) => onChange({ ...cfg, sirenAuto: v })} />
+      {cfg.sirenAuto && <label className="field"><span>{t('cfg.seconds')}</span>
+        <select value={cfg.sirenSeconds} disabled={disabled} onChange={(e) => onChange({ ...cfg, sirenSeconds: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{t('cfg.sec', { n })}</option>)}</select></label>}
     </section>
   );
 }

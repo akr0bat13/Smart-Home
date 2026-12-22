@@ -3,7 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Settings, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { ApiError, api, type SecMode, type SecProblem, type SecStatus } from '../shared/api/client';
-import { useSecurity } from '../entities/security/useSecurity';
+import { sirenState, useSecurity } from '../entities/security/useSecurity';
+import { fmtStamp } from '../shared/lib/format';
 import { useT } from '../shared/i18n';
 import { BottomSheet, Segmented } from '../shared/ui';
 
@@ -83,7 +84,7 @@ export function SecurityModeCard() {
 
 /** Top of the Security page: mode, honest state, watched sensors, active alarm with its two stops, link to the rules. */
 export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string | null; sirenActive: boolean }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { status, perms } = useSecurity();
   const qc = useQueryClient();
   const clear = useMutation({ mutationFn: api.securityAlarmStop, onSuccess: (s) => { qc.setQueryData(['security'], s); void qc.invalidateQueries({ queryKey: ['security-events'] }); } });
@@ -95,7 +96,11 @@ export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string |
         <span><strong>{t(`sm.${status.mode}`)}</strong><StatusLine status={status} /></span></div>
       {status.mode !== 'home' && <p className="muted">{t('sm.counts', { n: status.controlledCount - status.excludedCount, m: status.excludedCount, k: status.unavailableCount })}</p>}
       {status.excluded.length > 0 && <p className="muted">{t('sm.excluded', { list: status.excluded.map((x) => x.name).join(', ') })}</p>}
-      {status.alarm && <p className="sec-warn">{t('sm.alarmBy', { device: status.alarm.device ?? '' })}</p>}
+      {status.alarm && (
+        <div className="stack" role="alert">
+          <p className="sec-warn">{t(`ev.alarm.${status.alarm.deviceKind}`, { mode: t(`sm.${status.alarm.mode}`), device: status.alarm.device ?? '' })}</p>
+          <p className="muted">{fmtStamp(status.alarm.at, lang, status.serverTime)} · {sirenState(status.alarm.siren, t) ?? ''}</p>
+        </div>)}
       <ModeSwitch status={status} />
       <div className="sheet-actions">
         {sirenId && sirenActive && perms.includes('siren.control') && <button type="button" className="btn btn-stop btn-lg" disabled={stop.isPending} onClick={() => stop.mutate()}>{t('sm.stopSiren')}</button>}
