@@ -37,7 +37,7 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
     return row.home_id;
   };
 
-  app.post('/api/agent/lifesmart', { bodyLimit: 64 * 1024, config: { rateLimit: { max: d.strict ? 30 : 1e6, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/api/agent/lifesmart', { bodyLimit: 64 * 1024, config: { rateLimit: { max: d.strict ? 30 : 1e6, timeWindow: '1 minute', keyGenerator: (r: FastifyRequest) => r.headers.authorization ?? r.ip } } }, async (req) => {
     const homeId = await agentHome(req);
     const b = ingestBody.parse(req.body);
     const nowMs = Date.now(), now = new Date(nowMs).toISOString();
