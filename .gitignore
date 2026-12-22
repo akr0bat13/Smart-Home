@@ -8,3 +8,5 @@ dist
 coverage
 .vite
 .turbo
+__pycache__
+*.pyc

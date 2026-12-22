@@ -553,8 +553,8 @@ div.srow { cursor: default; }
 .srow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .srow.is-disabled { opacity: .5; cursor: not-allowed; }
 .srow-danger strong { color: var(--bad); }
-.istatus { display: inline-flex; margin-top: 2px; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-.istatus i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.istatus { display: inline-flex; margin-top: 2px; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: normal; text-align: left; }
+.istatus i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .istatus-good i { background: var(--accent); } .istatus-good { color: var(--ink); }
 .istatus-warn i { background: var(--bad); } .istatus-warn { color: var(--bad); }
 .choice-list { display: grid; gap: 8px; }
@@ -600,3 +600,12 @@ input:-webkit-autofill, input:-webkit-autofill:focus, textarea:-webkit-autofill,
 :where(input, select, textarea):disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 .field + .field, .field + .check { margin-top: 12px; }
+.token-once { display: block; word-break: break-all; padding: 8px 10px; margin: 0 0 12px; border-radius: 8px; background: var(--surface-2, rgba(0,0,0,.06)); font-size: 13px; user-select: all; }
+.device-lit { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.device-lit .device-line { color: var(--accent); }
+.tile-fav .tile-go { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 12px; }
+button.tile-fav { text-align: left; font: inherit; cursor: pointer; }
+.tile-main { display: grid; gap: 2px; align-content: end; width: 100%; min-height: 100px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tile-main:disabled { opacity: .7; cursor: progress; }
+.tile-main .tile-val { font-size: 16px; font-weight: 600; color: var(--muted); }
+.tile-fav.is-on .tile-main .tile-val { color: var(--accent); }

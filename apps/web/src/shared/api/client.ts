@@ -35,6 +35,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   return data as T;
 }
 
+export interface LsAgent { token: { status: 'active' | 'revoked'; fingerprint: string; createdAt: string; revokedAt: string | null; lastUsedAt: string | null } | null; link: { online: boolean; hub: 'up' | 'down' | 'auth'; lastContactAt: string | null; lastSnapshotAt: string | null; version: string; deviceCount: number } | null; retentionDays: number }
 export const api = {
   myAccess: () => request<{ expiresAt: string | null; rooms: { limited: boolean; count: number }; devices: { allowed: number; denied: number } }>('/me/access'),
   snapshot: () => request<Snapshot>('/snapshot'),
@@ -67,6 +68,11 @@ export const api = {
   memberResetLink: (id: string) => request<{ token: string; expiresInMinutes: number }>(`/members/${id}/reset-link`, 'POST', {}),
   memberSessions: (id: string) => request<SessionRow[]>(`/members/${id}/sessions`),
   integrations: () => request<{ encryptionReady: boolean; items: ProviderConnection[] }>('/integrations'),
+  patchDeviceMeta: (id: string, b: { name?: string | null; kind?: 'door' | 'window' | 'unassigned' | null; roomId?: string | null }) => request<{ ok: true }>(`/live/devices/${encodeURIComponent(id)}/meta`, 'PATCH', b),
+  lsAgent: () => request<LsAgent>('/integrations/lifesmart/agent'),
+  lsAgentToken: () => request<{ token: string }>('/integrations/lifesmart/agent-token', 'POST', {}),
+  lsAgentRevoke: () => request<unknown>('/integrations/lifesmart/agent-token', 'DELETE'),
+  sensorEvents: (device: string) => request<{ items: { id: string; kind: 'open' | 'closed'; at: string; source: string }[] }>(`/live/sensor-events?device=${encodeURIComponent(device)}&limit=30`),
   disconnectIntegration: (id: string) => request<unknown>(`/integrations/${id}/credentials`, 'DELETE'),
   invitations: () => request<Invitation[]>('/invitations'),
   invite: (b: MemberInput & { email: string; name: string }) => request<{ token: string; expiresInDays: number }>('/invitations', 'POST', b),
@@ -94,7 +100,7 @@ export const api = {
 
 export interface HomeLocation { name: string; latitude: number; longitude: number; timezone: string; source: string }
 export interface ScheduleBody { name: string; startTime: string; minutes: number; days: number[]; onceDate: string | null; weather: boolean }
-export interface AutoSettings { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number }
+export interface AutoSettings { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number; rain_now_enabled: boolean; heavy_mm_h: number }
 export interface SchedulesData {
   schedules: { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; next: string | null; source: string }[];
   runs: { schedule_id: string | null; schedule_name: string; planned_for: string; result: string; detail: string | null; minutes: number | null }[];
@@ -105,7 +111,8 @@ export interface AutoRun { schedule_id: string | null; schedule_name: string; pl
 export interface AutomationsData {
   automations: { id: string; kind: string; category: string; name: string; device: string; enabled: boolean; source: string;
     trigger: { type: 'time'; days: number[]; time: string } | { type: 'once'; date: string; time: string };
-    conditions: { type: 'weather'; past: { hours: number; mm: number } | null; forecast: { hours: number; mm: number; probability: number } | null }[];
+    forecastWarning?: string | null;
+    conditions: { type: 'weather'; past: { hours: number; mm: number } | null; forecast: { hours: number; mm: number; probability: number } | null; rainNow: { mmPerHour: number } | null; rainStop: { mmPerHour: number } | null }[];
     action: { type: 'irrigation_start'; minutes: number }; next: string | null; last: AutoRun | null }[];
   history: AutoRun[]; categories: { id: string; connected: boolean }[]; maxMinutes: number;
 }

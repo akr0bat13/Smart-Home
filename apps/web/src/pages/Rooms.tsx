@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Search } from 'lucide-react';
 import type { Device, Snapshot } from '@smart-home/shared';
 import { DeviceCard } from '../entities/device/DeviceCard';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
@@ -12,7 +12,7 @@ import { fmtStamp, hoursMin, plural } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { ApplianceSheet } from '../widgets/appliances';
 import { ClimateSheet } from '../widgets/climate';
-import { SensorSheet } from '../widgets/security';
+import { DeviceMetaEditor, SensorSheet } from '../widgets/security';
 import { BottomSheet, EmptyState, Pill } from '../shared/ui';
 import { WaterSheet } from '../widgets/WaterSheet';
 
@@ -28,7 +28,8 @@ export function Rooms() {
   const { snapshot } = useHome();
   const { t, lang } = useT();
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('device')); // Home's details arrow lands here
+  const [edit, setEdit] = useState(false);
   const [ty, setTy] = useState('');
   const [water, setWater] = useState(false);
   const [favs, setFavs] = useFavorites();
@@ -120,6 +121,9 @@ export function Rooms() {
       {opened && !['fridge', 'washer', 'ac', 'door_sensor'].includes(opened.deviceType) && (
         <BottomSheet title={t(opened.name)} side onClose={() => setOpen(null)}>
           <DeviceCard device={opened} hideTitle starred={favs.includes(opened.id)} onStar={() => setFavs(favs.includes(opened.id) ? favs.filter((x) => x !== opened.id) : [...favs, opened.id])} />
+          {s.access.permissions.includes('devices.manage') && s.appMode === 'live' && opened.integrationId === 'lifesmart' && (
+            <button type="button" className="btn" onClick={() => setEdit(true)}><Pencil size={16} aria-hidden /> {t('sec.edit')}</button>)}
+          {edit && <DeviceMetaEditor device={opened} onClose={() => setEdit(false)} />}
           <dl className="facts">
             <dt>{t('rooms.type')}</dt><dd>{t(`dtype.${opened.deviceType}`)}</dd>
             <dt>{t('rooms.room')}</dt><dd>{roomName(s.rooms.some((r) => r.id === opened.roomId) ? opened.roomId : NONE)}</dd>

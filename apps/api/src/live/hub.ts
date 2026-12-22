@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Device } from '@smart-home/shared';
+import { DeviceMeta } from './device-meta.js';
+import { LifeSmartStore } from './lifesmart-store.js';
 import { HaClient, mapFridge, mapIrrigation, mapTclClimate, mapWasher, type HaEntity } from '../integrations/homeassistant.js';
 
 export interface LiveEvent { id: string; at: string; kind: 'appliance' | 'irrigation'; key: string; level: 'info' | 'warning'; params: Record<string, string>; read: boolean }
@@ -37,6 +39,9 @@ type Socket = Pick<WebSocket, 'send' | 'close' | 'readyState'> & { onopen: unkno
  * nothing is ever replaced by demo data. Emits 'change' with only the devices whose state really changed.
  */
 export class LiveHub extends EventEmitter {
+  /** Door sensors pushed by the home agent (LifeSmart local mode). */
+  readonly lifesmart = new LifeSmartStore();
+  readonly deviceMeta = new DeviceMeta();
   private entities = new Map<string, HaEntity>();
   private last = new Map<string, string>();
   private prev = new Map<string, Device>();
@@ -64,11 +69,15 @@ export class LiveHub extends EventEmitter {
   run: { startedAt: number | null; totalMin: number | null; waterStart: number | null } | null = null;
   /** Set by the command route when Smart Home starts a cycle; used to attribute the source only with proof. */
   lastStart: { at: number; userId: string | null } | null = null;
+  /** Controller readings of the latest start (0/5/20/60 s) for the journal; no extra storage, no extra polling outside a start. */
+  lastStartDiag = '';
+  startWindowMs = 60_000;
+  armedWaitMs = 20_000;
   private tuyaTimer: NodeJS.Timeout | null = null;
   private tuyaBusy = false;
-  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); }
+  constructor(private client: HaClient | null, private opts: { tuya?: { status(): Promise<{ code: string; value: unknown }[]>; send?(c: { code: string; value: unknown }[]): Promise<unknown> }; wsUrl?: string; token?: string; ttlMs?: number; now?: () => number; socket?: (url: string) => Socket } = {}) { super(); this.lifesmart.on('change', (d: Device[]) => this.emit('change', this.deviceMeta.apply(d), this.meta())); }
   get configured() { return !!this.client; }
-  private now = () => (this.opts.now ?? Date.now)();
+  now = () => (this.opts.now ?? Date.now)();
 
   // --- REST: first load and fallback ---
   /** Coalesced, rate-limited pull; skipped while the socket delivers events. */
@@ -93,6 +102,7 @@ export class LiveHub extends EventEmitter {
 
   // --- WebSocket feed ---
   start() {
+    this.lifesmart.start();
     void this.pollTuya();
     if (!this.opts.wsUrl || this.stopped) return;
     const ws = (this.opts.socket ?? ((u: string) => new WebSocket(u) as unknown as Socket))(this.opts.wsUrl);
@@ -226,7 +236,7 @@ export class LiveHub extends EventEmitter {
     return false;
   }
 
-  stop() { this.stopped = true; if (this.tuyaTimer) clearTimeout(this.tuyaTimer); if (this.timer) clearInterval(this.timer); this.ws?.close(); }
+  stop() { this.stopped = true; this.lifesmart.stop(); if (this.tuyaTimer) clearTimeout(this.tuyaTimer); if (this.timer) clearInterval(this.timer); this.ws?.close(); }
 
   get entityList() { return [...this.entities.values()]; }
   get haClient() { return this.client; }
@@ -250,9 +260,13 @@ export class LiveHub extends EventEmitter {
 
   devices(): Device[] {
     const all = [...this.entities.values()];
-    return [mapFridge(all), mapWasher(all), mapTclClimate(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
+    const ha: Device[] = [mapFridge(all), mapWasher(all), mapTclClimate(all), mapIrrigation(all, this.tuya ? { ...this.tuya, __run: this.run } : null)].filter((d): d is Device => !!d)
       .map((d) => ({ ...d, syncedAt: this.syncedAt ?? undefined, stale: this.error !== null }));
+    return this.deviceMeta.apply([...ha, ...this.lifesmart.devices()]);
   }
+
+  /** After the owner renamed or moved a device: send every device again so open screens refresh. */
+  pushAll() { this.emit('change', this.devices(), this.meta()); }
 
   /** Emits only devices whose visible state differs from the last emission (no repeats without change). */
   private emitChanges(all: boolean) {

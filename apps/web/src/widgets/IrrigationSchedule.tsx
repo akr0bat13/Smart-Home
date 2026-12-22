@@ -87,11 +87,13 @@ export function WeatherRules({ s, can }: { s: AutoSettings; can: boolean }) {
       <summary className="wr-sum"><span><strong>{t('sched.weatherRules')}</strong><small className="muted">{t('rf.weatherShared')}</small></span><ChevronRight className="chev" size={20} aria-hidden /></summary>
       <p className="field-hint">{t('sched.modelNote')}</p>
       <div className="stack">
-        {tog('past_enabled', t('sched.ruleA'))}
+        {tog('past_enabled', t('sched.ruleA'), t('sched.srcPast'))}
         {f.past_enabled === true && <>{num('past_hours', t('sched.pastHours'), t('unit.h'), 1, 72)}{num('past_mm', t('sched.pastMm'), t('unit.mm'), 0, 200)}</>}
-        {tog('forecast_enabled', t('sched.ruleB'))}
+        {tog('rain_now_enabled', t('sched.ruleNow'), t('sched.srcNow'))}
+        {tog('rain_stop_enabled', t('sched.ruleC'), t('sched.srcNow'))}
+        {(f.rain_now_enabled === true || f.rain_stop_enabled === true) && num('heavy_mm_h', t('sched.heavy'), t('unit.mmh'), 0.5, 100)}
+        {tog('forecast_enabled', t('sched.ruleB'), t('sched.srcFc'))}
         {f.forecast_enabled === true && <>{num('forecast_hours', t('sched.fcHours'), t('unit.h'), 1, 48)}{num('forecast_mm', t('sched.fcMm'), t('unit.mm'), 0, 200)}{num('forecast_prob', t('sched.fcProb'), '%', 0, 100)}</>}
-        {tog('rain_stop_enabled', t('sched.ruleC'))}
         {num('weather_max_age_min', t('sched.maxAge'), t('unit.min'), 10, 720)}
         {can ? <button type="button" className="btn" disabled={save.isPending} onClick={() => save.mutate()}>{t('sched.save')}</button> : <p className="field-hint">{t('sched.noRight')}</p>}
       </div>

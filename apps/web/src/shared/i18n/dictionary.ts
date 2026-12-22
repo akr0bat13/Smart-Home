@@ -13,7 +13,7 @@ const baseRows: [string, string, string][] = [
   ['banner.demo', 'Демо-режим: данные тестовые, реальные устройства не управляются', 'Demo mode: sample data, no real devices are controlled'],
   ['banner.stale', 'Нет связи. Показаны данные на {time}', 'Offline. Showing data from {time}'],
   ['err.notConnected', 'Устройство не подключено', 'Device is not connected'], ['err.action', 'Не удалось выполнить действие', 'Action failed'],
-  ['state.off', 'Выключено', 'Off'], ['state.online', 'На связи', 'Online'], ['state.idle', 'Не работает', 'Idle'],
+  ['state.off', 'Выключено', 'Off'], ['state.on', 'Включено', 'On'], ['state.online', 'На связи', 'Online'], ['state.idle', 'Не работает', 'Idle'],
   ['state.notConnected', 'Не подключено', 'Not connected'], ['events.empty', 'Событий пока нет', 'No events yet'],
   ['unit.min', 'мин', 'min'], ['fav.toggle', 'В избранное', 'Favorite'], ['light.brightness', 'Яркость', 'Brightness'],
   // home
@@ -88,7 +88,7 @@ const baseRows: [string, string, string][] = [
   // security
   ['security.open', 'Открыта', 'Open'], ['security.closed', 'Закрыта', 'Closed'], ['security.privacy', 'Режим приватности', 'Privacy mode'],
   ['security.privacyOn', 'Приватность включена', 'Privacy on'], ['security.previewNote', 'Предпросмотр недоступен в демо', 'Preview is unavailable in the demo'],
-  ['security.doors', 'Датчики дверей', 'Door sensors'], ['security.simulate', 'Имитировать открытие', 'Simulate opening'], ['security.events', 'События', 'Events'],
+  ['security.doors', 'Датчики открытия', 'Opening sensors'], ['security.simulate', 'Имитировать открытие', 'Simulate opening'], ['security.events', 'События', 'Events'],
   // automations
   ['auto.demoNote', 'Сценарии работают только в демо-среде', 'Scenarios run in the demo environment only'],
   ['auto.conditions', 'Условия', 'Conditions'], ['auto.actions', 'Действия', 'Actions'], ['auto.last', 'Последний запуск', 'Last run'],

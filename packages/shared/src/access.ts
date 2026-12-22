@@ -80,6 +80,7 @@ const AREA: Record<DeviceType, [Permission, Permission]> = {
   irrigation: ['irrigation.view', 'irrigation.control'],
   camera: ['cameras.view', 'cameras.control'],
   door_sensor: ['sensors.view', 'security.configure'],
+  siren: ['sensors.view', 'siren.control'], // viewing only for now; the control permission is the existing sensitive one
 };
 export const devicePermission = (type: DeviceType, action: 'view' | 'control') => AREA[type][action === 'view' ? 0 : 1];
 

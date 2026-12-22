@@ -4,7 +4,7 @@ import { z } from 'zod';
 export type I18nParams = Record<string, string | number>;
 
 export type DeviceType =
-  | 'light' | 'ac' | 'door_sensor' | 'camera' | 'irrigation' | 'fridge' | 'washer';
+  | 'light' | 'ac' | 'door_sensor' | 'camera' | 'irrigation' | 'fridge' | 'washer' | 'siren';
 export type StateAccuracy = 'confirmed' | 'assumed' | 'unknown';
 export type ConnectionType = 'cloud' | 'local' | 'infrared' | 'demo';
 export type Availability = 'online' | 'offline' | 'not_connected';
@@ -106,6 +106,8 @@ export interface Snapshot {
   integrations: IntegrationStatus[];
   /** Live mode only: groups of real commands the owner switched on. */
   liveCommands?: string[];
+  /** Live mode, only with devices.manage: every room a device can be moved to. */
+  roomOptions?: { id: string; name: string }[];
   /** Longest irrigation run the server accepts (IRRIGATION_MAX_MIN). */
   irrigationMaxMin?: number;
 }

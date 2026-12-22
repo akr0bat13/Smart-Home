@@ -16,6 +16,8 @@ import { registerScheduleRoutes } from './live/schedule-routes.js';
 import { metrics } from './metrics.js';
 import { registerBackupRoutes } from './backup.js';
 import { registerLocationRoutes } from './live/location-routes.js';
+import { registerLifeSmartRoutes } from './live/lifesmart-routes.js';
+import { registerDeviceMetaRoutes } from './live/device-meta.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
 import { consumption } from './live/consumption.js';
@@ -38,7 +40,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
 
   // Every API route needs a session. Public: health check and /api/auth/* (login, invitation, password reset).
   app.addHook('onRequest', async (req) => {
-    if (!req.url.startsWith('/api/') || req.principal || req.url === '/api/health' || req.url.startsWith('/api/auth/')) return;
+    if (!req.url.startsWith('/api/') || req.principal || req.url === '/api/health' || req.url.startsWith('/api/auth/') || req.url.startsWith('/api/agent/')) return; // /api/agent/* has its own token check
     throw new HttpError(401, 'unauthenticated');
   });
   // Private data must never sit in a browser, WebView or proxy cache.
@@ -70,14 +72,16 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     await hub.refresh();
     const devices = hub.devices();
     const used = new Set(devices.map((d) => d.roomId));
+    const roomOptions = can(who(req), 'devices.manage') ? full.rooms.map((r) => ({ id: r.id, name: r.name })) : undefined;
     return filterSnapshot({
-      ...full, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
+      ...full, roomOptions, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
       energy: null, weather: null, security: null, automations: [],
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
       liveCommands: await enabledCapabilities(db, req.principal!.homeId), irrigationMaxMin: MAX_RUN_MIN,
       integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt },
-        ...devices.filter((d) => d.plannedIntegrationId === 'tcl').map((d) => ({ id: 'tcl' as const, name: 'TCL Home', connectionType: 'cloud' as const, status: d.availability === 'online' ? 'connected' as const : 'error' as const, lastSyncAt: hub.fullSyncAt }))],
+        ...devices.filter((d) => d.plannedIntegrationId === 'tcl').map((d) => ({ id: 'tcl' as const, name: 'TCL Home', connectionType: 'cloud' as const, status: d.availability === 'online' ? 'connected' as const : 'error' as const, lastSyncAt: hub.fullSyncAt })),
+        ...(hub.lifesmart.link ? [{ id: 'lifesmart' as const, name: 'LifeSmart', connectionType: 'local' as const, status: hub.lifesmart.online() ? 'connected' as const : 'error' as const, lastSyncAt: hub.lifesmart.link.lastContactAt }] : [])],
     }, who(req));
   };
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
@@ -154,6 +158,8 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   });
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
+  registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
+  registerLifeSmartRoutes(app, { db, store: hub.lifesmart, strict: deps.strict, needUser, realUser });
   registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
   // Cycle history and consumption (real recorded cycles only).

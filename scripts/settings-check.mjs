@@ -77,7 +77,7 @@ const noScroll = async (p, w) => check(await p.evaluate(() => document.documentE
   const st = async (id) => p.locator(`[data-testid=intg-${id}]`).innerText();
   check(/Данные доступны/.test(await st('xiaomi')) && /Данные доступны/.test(await st('tuya')), 'xiaomi/tuya: data available through the gateway');
   check(/На связи/.test(await st('homeassistant')) && !/Устройств/.test(await st('homeassistant')), 'gateway: connected, no device count');
-  check(/Ожидает одобрения/.test(await st('lifesmart')) && /Не подключено/.test(await st('tcl')) && /Не подключено/.test(await st('solarcloud')), 'pending / not connected');
+  check(/Локальный доступ проверен/.test(await st('lifesmart')) && /Не подключено/.test(await st('tcl')) && /Не подключено/.test(await st('solarcloud')), 'pending / not connected');
   await noScroll(p, 390); await shot(p, 'integrations-overview');
   await p.click('[data-testid=intg-xiaomi]'); await p.waitForSelector('.kv');
   let t = await txt(p);

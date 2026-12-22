@@ -14,6 +14,9 @@ type Run = AutomationsData['history'][number];
 const CATS = ['garden', 'climate', 'lighting', 'appliances', 'security', 'energy'] as const;
 const toRule = (a: Auto): Rule => ({ id: a.id, name: a.name, start_time: a.trigger.time, minutes: a.action.minutes, days: a.trigger.type === 'time' ? a.trigger.days : [], once_date: a.trigger.type === 'once' ? a.trigger.date : null, weather: a.conditions.length > 0, enabled: a.enabled, next: a.next, source: a.source });
 /** done/stopped = ran; skipped_* = deliberately not started (not an error); error = failed. */
+type Last = { result: string; detail?: string | null };
+/** One honest label per run: a forecast the run went ahead of is said out loud. */
+export const resultKey = (r: Last) => (r.result === 'done' && r.detail?.includes('forecast') ? 'sched.res.done_forecast' : `sched.res.${r.result}`);
 export const runKind = (r: string): 'done' | 'skipped' | 'error' => (r === 'done' || r === 'stopped_rain' ? 'done' : r === 'error' ? 'error' : 'skipped');
 
 /** One query for every screen; Home and Garden read the same cache entry. */
@@ -104,7 +107,8 @@ function RuleList() {
                 <span className="rule-line"><Clock size={18} aria-hidden />{days(a)} · {a.trigger.time}</span>
                 {a.conditions.length > 0 && <span className="rule-line"><Cloud size={18} aria-hidden />{t('home.byWeather')}</span>}
                 <span className="rule-line"><Droplets size={18} aria-hidden />{t('auto.irrigateShort', { n: a.action.minutes })}</span>
-                {lastKind && lastKind !== 'done' && a.last && <span className={`rule-line ${lastKind === 'error' ? 'st-warn' : ''}`}>{t(lastKind === 'error' ? 'auto.lastError' : 'auto.lastSkipped')}: {t(`sched.res.${a.last.result}`).replace(/^Пропущен: /, '')}</span>}
+                {lastKind && lastKind !== 'done' && a.last && <span className={`rule-line ${lastKind === 'error' ? 'st-warn' : ''}`}>{t(lastKind === 'error' ? 'auto.lastError' : 'auto.lastSkipped')}: {t(resultKey(a.last)).replace(/^Пропущен: /, '')}</span>}
+                {a.forecastWarning && <span className="rule-line"><Cloud size={18} aria-hidden />{t('auto.fcWarn')}</span>}
                 <span className="rule-next muted">{a.enabled && a.next ? t('auto.nextWhen', { when: when(a.next) }) : t('auto.noNextRule')}<ChevronRight size={18} aria-hidden /></span>
               </Link>
             </article>
@@ -124,7 +128,9 @@ function Conditions({ a }: { a: Auto }) {
     <ul className="plain">
       {c.past && <li>{t('auto.cond.past', { h: c.past.hours, mm: c.past.mm })}</li>}
       {c.forecast && <li>{t('auto.cond.fc', { h: c.forecast.hours, mm: c.forecast.mm })}{c.forecast.probability > 0 ? ` ${t('auto.cond.fcProb', { p: c.forecast.probability })}` : ''}</li>}
-      {!c.past && !c.forecast && <li>{t('auto.cond.only')}</li>}
+      {c.rainNow && <li>{t('auto.cond.now', { v: c.rainNow.mmPerHour })}</li>}
+      {c.rainStop && <li>{t('auto.cond.stop', { v: c.rainStop.mmPerHour })}</li>}
+      {!c.past && !c.forecast && !c.rainNow && !c.rainStop && <li>{t('auto.cond.only')}</li>}
       <li className="muted">{t('auto.cond.fresh')}</li>
     </ul>
   );
@@ -159,7 +165,7 @@ function Detail() {
       <Card>
         <dl className="kv">
           <dt>{t('sched.next')}</dt><dd>{a.enabled && a.next ? stamp(a.next) : '—'}</dd>
-          <dt>{t('auto.last')}</dt><dd>{a.last ? `${stamp(a.last.planned_for)} · ${t(`sched.res.${a.last.result}`)}` : t('auto.never')}</dd>
+          <dt>{t('auto.last')}</dt><dd>{a.last ? `${stamp(a.last.planned_for)} · ${t(resultKey(a.last))}` : t('auto.never')}</dd>
           <dt>{t('auto.category')}</dt><dd>{t(`auto.cat.${a.category}`)}</dd>
         </dl>
       </Card>
@@ -222,10 +228,10 @@ function RunList({ runs, lang, named }: { runs: Run[]; lang: 'ru' | 'en'; named?
           <div>
             {named && r.schedule_id ? <Link to={ruleLink(r.schedule_id)} className="device-name">{r.schedule_name}</Link> : named ? <strong>{r.schedule_name}</strong> : null}
             <p className="muted">{stamp(r.planned_for)}</p>
-            {r.detail && k !== 'done' && <p className="muted small">{r.detail}</p>}
+            {r.detail && <p className="muted small">{r.detail.startsWith('start timeout') ? `${t('sched.detail.timeout')} (${r.detail})` : r.detail}</p>}
             {r.cycle_started && <p className="muted small">{t('auto.cycle')}: {r.cycle_sec != null ? `${Math.round(r.cycle_sec / 60)} ${t('unit.min')}` : '?'}{r.cycle_liters != null ? ` · ${r.cycle_liters.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { maximumFractionDigits: 1 })} ${t('unit.l')}` : ''}</p>}
           </div>
-          <Pill tone={k === 'done' ? 'good' : k === 'error' ? 'warn' : 'neutral'}>{t(`sched.res.${r.result}`)}</Pill>
+          <Pill tone={k === 'done' ? 'good' : k === 'error' ? 'warn' : 'neutral'}>{t(resultKey(r))}</Pill>
         </li>
       );
     })}</ul>

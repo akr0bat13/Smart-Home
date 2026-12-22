@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { enabledCapabilities, liveCommandSchema, runLiveCommand } from './commands.js';
+import { DEFAULT_ON, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -68,7 +68,7 @@ it('irrigation: duration is capped, stop is confirmed only when Tuya and the val
   hub.stop();
 });
 
-function irrigationRig(engagesCountdown: boolean) {
+function irrigationRig(engagesCountdown: boolean, flow = false) {
   const valve = (state: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
   const sent: { code: string; value: unknown }[][] = [];
   const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdown_left: 0, child_lock: false };
@@ -79,6 +79,7 @@ function irrigationRig(engagesCountdown: boolean) {
     send: async (c: { code: string; value: unknown }[]) => {
       sent.push(c); for (const x of c) dp[x.code] = x.value;
       if (dp.switch_1 === true && engagesCountdown) dp.countdown_left = dp.countdown_1;
+      if (dp.switch_1 === true && flow) dp.water_current = 1500; // 1.5 l/min
       hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]);
     },
   };
@@ -97,11 +98,12 @@ it('irrigation start: writes duration then opens, confirmed only with the device
   r.hub.stop();
 }, 15000);
 
-it('irrigation start: if the controller countdown does not start, the valve is closed again', async () => {
+it('irrigation start: valve open on both paths but no countdown shown -> stays open under the armed device timer (not an error)', async () => {
   const r = irrigationRig(false);
+  r.hub.armedWaitMs = 1500;
   await r.hub.pollTuya();
-  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 1500)).toBe('timeout');
-  expect(r.dp.switch_1).toBe(false);
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).toBe('confirmed');
+  expect(r.dp.switch_1).toBe(true);
   r.hub.stop();
 }, 40000);
 
@@ -271,4 +273,107 @@ it('TCL AC: refuses an offline unit, a stale gateway and a device that is not th
   const fridge = setup(true);
   await expect(runLiveCommand(fridge.hub, fridge.device, { type: 'ac_power', on: false }, 200)).rejects.toThrow(/not supported/);
   expect(ok.calls).toEqual([]);
+});
+
+const S = (sec: number, valve: boolean | null, flowLpm: number | null, left: number | null): StartSample => ({ sec, valve, flowLpm, left });
+
+it('judgeStart: countdown late, no countdown but water flows, no sign of start, stale/unknown readings', () => {
+  expect(judgeStart([S(0, false, null, null), S(5, true, null, 0)], 5000)).toBe('wait'); // valve open, countdown not yet: keep watching
+  expect(judgeStart([S(5, true, 1.5, 0), S(20, true, 1.5, 0)], 20_000)).toBe('timer_armed'); // flows, no countdown, device timer was armed first
+  expect(judgeStart([S(5, true, null, 0), S(30, true, null, 12)], 30_000)).toBe('timer_live'); // countdown appeared late
+  expect(judgeStart([S(5, false, 0, 0), S(60, false, 0, 0)], 60_000)).toBe('not_started'); // nothing proves a start
+  expect(judgeStart([S(5, null, null, null)], 60_000)).toBe('not_started'); // unknown is never proof
+  expect(judgeStart([], 30_000)).toBe('wait');
+});
+
+it('irrigation start: water flows but the countdown is not shown -> confirmed by the armed device timer, valve left open, readings kept', async () => {
+  const r = irrigationRig(false, true);
+  r.hub.armedWaitMs = 1500;
+  await r.hub.pollTuya();
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 4000)).toBe('confirmed');
+  expect(r.dp.switch_1).toBe(true);
+  expect(r.hub.lastStartDiag).toMatch(/device timer.*valve true flow 1.5/);
+  r.hub.stop();
+}, 20000);
+
+it('irrigation start: nothing proves the start -> closed, reason recorded; close that cannot be confirmed is an error', async () => {
+  const r = irrigationRig(false, false);
+  r.hub.startWindowMs = 2000;
+  await r.hub.pollTuya();
+  // valve reported open but no flow and no countdown within the window: only the valve flag, which alone is "started"; so use a controller that never opens
+  const send = r.hub['opts'].tuya!.send!;
+  r.hub['opts'].tuya!.send = async (c) => { if (c.some((x) => x.code === 'switch_1' && x.value === true)) { r.sent.push(c); return; } await send(c); }; // the valve never opens
+  expect(await runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).toBe('timeout');
+  expect(r.hub.lastStartDiag).toMatch(/^start timeout; .*valve closed/);
+  r.hub.stop();
+}, 30000);
+
+function lightRig(on: 0 | 1 = 0) {
+  const hub = new LiveHub(null);
+  const link = { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up' as const, version: '1', session: 'S1', lastSeq: 0 };
+  hub.lifesmart.set([], link, [{ id: 'sw', name: 'Switch', cls: 'SL_SW_CP3_V3', ch: { L1: on, L2: 1, L3: 0 } }]);
+  return { hub, device: (ch = 'L1') => hub.devices().find((d) => d.id === `lifesmart:local:sw:${ch}`)! };
+}
+
+it('light: delivered once to the agent session, confirmed only by the agent report; a repeat is a no-op; other sessions get nothing', async () => {
+  const r = lightRig(0);
+  const run = runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true });
+  await new Promise((x) => setTimeout(x, 50));
+  expect(await r.hub.lifesmart.take('OTHER', 0)).toEqual([]); // another/old session never receives it
+  const [c] = await r.hub.lifesmart.take('S1', 0);
+  expect(c).toMatchObject({ dev: 'sw', ch: 'L1', on: true });
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // delivered once
+  r.hub.lifesmart.report(c!.id, 'confirmed');
+  expect(await run).toBe('confirmed');
+  expect(await runLiveCommand(r.hub, r.device('L2'), { type: 'light_power', on: true })).toBe('confirmed'); // already on: no command created
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]);
+});
+
+it('light: unconfirmed result, offline agent, unknown value, wrong device and no agent answer are all refused or reported', async () => {
+  const r = lightRig(0);
+  const bad = runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true });
+  await new Promise((x) => setTimeout(x, 50));
+  const [c] = await r.hub.lifesmart.take('S1', 0);
+  r.hub.lifesmart.report(c!.id, 'failed');
+  expect(await bad).toBe('failed');
+  const none = await r.hub.lifesmart.sendLight('sw', 'L3', true, 300); // the agent never takes it
+  expect(none).toBe('timeout');
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // and it is not delivered late
+  await expect(runLiveCommand(r.hub, { ...r.device(), stateAccuracy: 'unknown' }, { type: 'light_power', on: true })).rejects.toThrow(/offline|confirmed/);
+  await expect(runLiveCommand(r.hub, { ...r.device(), deviceType: 'siren' } as never, { type: 'light_power', on: true })).rejects.toThrow(/not supported/);
+  r.hub.lifesmart.set([], { lastContactAt: new Date(Date.now() - 600_000).toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S1', lastSeq: 0 });
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true })).rejects.toThrow();
+});
+
+function sirenRig() {
+  const hub = new LiveHub(null);
+  hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S1', lastSeq: 0 }, [{ id: 'sr', name: 'Siren', cls: 'SL_SW_MJ1_V1', ch: { P1: 0 } }]);
+  return { hub, device: () => hub.devices().find((d) => d.id === 'lifesmart:local:sr:P1')! };
+}
+
+it('siren: needs the siren permission and its own switch, a bounded duration, and is never sent without a person asking', async () => {
+  expect(permissionOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('siren.control');
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 11 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 0 }).success).toBe(false);
+  expect(DEFAULT_ON).not.toContain('lifesmart.siren'); // off until the owner enables it
+  const r = sirenRig();
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // nothing is queued by merely having the device
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: true })).rejects.toThrow(/duration/);
+  await expect(runLiveCommand(r.hub, { ...r.device(), id: 'lifesmart:local:sr:L1' }, { type: 'siren_power', on: true, seconds: 5 })).rejects.toThrow(/not supported/);
+});
+
+it('siren: the agent gets dev/P1/on/seconds once; a stop replaces a waiting sounding; an expired sounding is not delivered after reconnect', async () => {
+  const r = sirenRig();
+  const on = runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: true, seconds: 5 });
+  await new Promise((x) => setTimeout(x, 50));
+  const stop = runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: false });
+  await new Promise((x) => setTimeout(x, 50));
+  const got = await r.hub.lifesmart.take('S1', 0); // the sounding was replaced, only the stop remains
+  expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ dev: 'sr', ch: 'P1', on: false }); expect(got[0]).not.toHaveProperty('sec');
+  r.hub.lifesmart.report(got[0]!.id, 'confirmed');
+  expect(await stop).toBe('confirmed'); expect(await on).toBe('timeout');
+  const late = r.hub.lifesmart.sendLight('sr', 'P1', true, 200, 5); // never taken ...
+  expect(await late).toBe('timeout');
+  r.hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S2', lastSeq: 0 });
+  expect(await r.hub.lifesmart.take('S2', 0)).toEqual([]); // ... and not run after a reconnect
 });

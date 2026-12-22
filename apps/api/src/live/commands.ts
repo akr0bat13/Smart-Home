@@ -4,6 +4,7 @@ import { AdapterError } from '../adapters/types.js';
 import { fridgeTargets } from '../integrations/homeassistant.js';
 import type { Db } from '../db/index.js';
 import type { LiveHub } from './hub.js';
+import { CMD_WAIT_MS } from './lifesmart-store.js';
 import { runWasher, type WasherCommand } from './washer.js';
 
 /**
@@ -11,6 +12,7 @@ import { runWasher, type WasherCommand } from './washer.js';
  * Each capability is OFF until the owner enables it in the app (table live_capabilities).
  * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
  */
+export const SIREN_MAX_S = 10;
 export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
   z.object({ type: z.literal('fridge_mode'), value: z.enum(['Custom', 'Auto', 'Super Cool', 'Super Freeze']) }),
@@ -25,17 +27,20 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('washer_action'), action: z.enum(['start', 'pause', 'stop']) }),
   z.object({ type: z.literal('ac_target'), value: z.number().int() }),
   z.object({ type: z.literal('ac_power'), on: z.boolean() }),
+  z.object({ type: z.literal('light_power'), on: z.boolean() }),
+  // the siren sounds only for a short, fixed time (the relay's own timer); stopping needs no time
+  z.object({ type: z.literal('siren_power'), on: z.boolean(), seconds: z.number().int().min(1).max(SIREN_MAX_S).optional() }),
 ]);
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay', 'climate.temperature', 'climate.power'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay', 'climate.temperature', 'climate.power', 'lifesmart.light', 'lifesmart.siren'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null, ac_target: 'climate.temperature', ac_power: 'climate.power' };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, light_power: 'lifesmart.light', siren_power: 'lifesmart.siren', irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null, ac_target: 'climate.temperature', ac_power: 'climate.power' };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'ac_target' || c.type === 'ac_power' ? 'climate.control' : c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'light_power' ? 'lighting.control' : c.type === 'siren_power' ? 'siren.control' : c.type === 'ac_target' || c.type === 'ac_power' ? 'climate.control' : c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -54,6 +59,8 @@ const inFlight = new Set<string>();
 
 /** Validates against the device's real limits, sends one HA service call, and reports confirmed only when the device state really changed. */
 export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveCommand, confirmMs = 10_000): Promise<CommandStatus> {
+  if (cmd.type === 'light_power') return runLight(hub, device, cmd.on);
+  if (cmd.type === 'siren_power') return runSiren(hub, device, cmd.on, cmd.seconds);
   const client = hub.haClient;
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
   const irrigation = cmd.type.startsWith('irrigation_');
@@ -110,9 +117,27 @@ export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveComm
   } finally { inFlight.delete(device.id); }
 }
 
+/** What the controller reported at one moment of a start. `flowLpm` is litres per minute from the flow meter. */
+export interface StartSample { sec: number; valve: boolean | null; flowLpm: number | null; left: number | null }
+export const START_WINDOW_MS = 60_000, ARMED_WAIT_MS = 20_000;
+
 /**
- * Start = write the duration, then open. Refused unless the state is known and idle. Confirmed only when the controller reports the valve
- * open WITH its own countdown running; if the countdown never appears the valve is closed again immediately (the device timer is the safeguard).
+ * Pure verdict on a start whose duration (countdown_1) was written and read back BEFORE the valve opened, so the device timer is armed.
+ * water really flows (valve open, flow or countdown seen after the command) = started; started + visible countdown = confirmed at once;
+ * started + armed timer but no visible countdown = confirmed only after ARMED_WAIT_MS (the controller's own timer closes it; the flow alone proves nothing).
+ */
+export function judgeStart(samples: StartSample[], elapsedMs: number, windowMs = START_WINDOW_MS, armedMs = ARMED_WAIT_MS): 'timer_live' | 'timer_armed' | 'wait' | 'not_started' {
+  const started = samples.some((x) => x.valve === true || (x.flowLpm ?? 0) > 0 || (x.left ?? 0) > 0);
+  if (started && samples.some((x) => (x.left ?? 0) > 0)) return 'timer_live';
+  if (started && elapsedMs >= armedMs) return 'timer_armed';
+  return elapsedMs >= windowMs && !started ? 'not_started' : 'wait';
+}
+const fmtSamples = (s: StartSample[]) => s.map((x) => `${x.sec}s valve ${x.valve ?? '?'} flow ${x.flowLpm ?? '?'} left ${x.left ?? '?'}`).join(' | ');
+
+/**
+ * Start = write the duration and read it back (the valve is not touched otherwise), then open and watch up to 60 s of FRESH readings.
+ * Values are kept at 0/5/20/60 s for the journal. Water flowing with the timer armed counts as started; if nothing proves the start,
+ * or the close cannot be confirmed, the result says so and the valve is closed again.
  */
 async function startIrrigation(hub: LiveHub, device: Device, minutes: number, confirmMs: number): Promise<CommandStatus> {
   if (minutes > MAX_RUN_MIN) throw new AdapterError('invalid_state', `duration must be 1..${MAX_RUN_MIN}`);
@@ -122,15 +147,67 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
   if (!t || valve !== 'closed') throw new AdapterError('invalid_state', 'valve state is unknown or not closed');
   if (t.switch_1 !== false || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', 'irrigation is already running');
   if (t.child_lock === true) throw new AdapterError('invalid_state', 'child lock is on');
-  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => undefined);
-  // 1) write the duration and read it back; the valve is not touched unless the controller confirms it
+  const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => false);
   if (!(await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }], (x) => x.countdown_1 === minutes, confirmMs))) throw new AdapterError('upstream_error', 'duration was not confirmed, valve not opened');
-  // 2) open; confirmed only with the controller's own countdown running, otherwise close again at once
-  let ok: boolean;
-  try { ok = await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => x.switch_1 === true && Number(x.countdown_left) > 0, Math.max(confirmMs, 20_000)); }
-  catch (e) { await stop(); throw e; }
-  if (!ok) { await stop(); return 'timeout'; }
+  const t0 = hub.now(), samples: StartSample[] = [{ sec: 0, valve: false, flowLpm: null, left: null }], marks = [5, 20, 60];
+  // 'open' needs both the Tuya report and the gateway's valve entity; one alone is not proof
+  const take = (x: Record<string, unknown>) => ({ sec: Math.round((hub.now() - t0) / 1000), valve: x.switch_1 === false ? false : x.switch_1 === true && haOpen() ? true : null, flowLpm: typeof x.water_current === 'number' ? x.water_current / 1000 : null, left: typeof x.countdown_left === 'number' ? x.countdown_left : null });
+  const haOpen = () => hub.entityList.find((e) => /^valve\./.test(e.entity_id) && e.entity_id.includes('sprinkler_controller'))?.state === 'open';
+  const all: StartSample[] = [];
+  let verdict: ReturnType<typeof judgeStart> = 'wait';
+  const window = hub.startWindowMs;
+  const fail = async (why: string): Promise<never> => {
+    const closed = await stop();
+    hub.lastStartDiag = `${why}; ${fmtSamples(samples)}${closed ? '; valve closed' : '; CLOSE NOT CONFIRMED'}`;
+    throw new AdapterError('upstream_error', hub.lastStartDiag.slice(0, 200));
+  };
+  try {
+    await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => {
+      const s = take(x); all.push(s);
+      if (marks.length && s.sec >= marks[0]!) { samples.push(s); marks.shift(); }
+      verdict = judgeStart(all, s.sec * 1000, window, hub.armedWaitMs);
+      return verdict !== 'wait';
+    }, window);
+  } catch (e) { await fail(`state unknown (${e instanceof Error ? e.message.slice(0, 60) : 'error'})`); }
+  const last = all[all.length - 1];
+  if (last && samples[samples.length - 1]?.sec !== last.sec) samples.push(last); // the reading that decided the outcome is always kept
+  if (verdict === 'wait' || verdict === 'not_started') { // nothing proved the start (or only the timer is missing): close, with the reason
+    const closed = await stop();
+    hub.lastStartDiag = `start timeout; ${fmtSamples(samples)}${closed ? '; valve closed' : '; CLOSE NOT CONFIRMED'}`;
+    if (!closed) throw new AdapterError('upstream_error', 'start not confirmed and valve close not confirmed');
+    return 'timeout';
+  }
+  hub.lastStartDiag = `${verdict === 'timer_live' ? 'countdown running' : 'controlled by the device timer (countdown not visible)'}; ${fmtSamples(samples)}`;
   return 'confirmed';
+}
+
+/**
+ * One channel (L1-L3) of the LifeSmart 3-gang switch, through the home agent. Only a fresh, confirmed state may be switched;
+ * a channel already in the wanted state is a no-op (no repeated command); confirmed only when the hub itself reports the new value.
+ */
+/** Siren: on = a timed sounding of at most SIREN_MAX_S seconds; the stop is always allowed and replaces a waiting command. Never started by anything but a person's tap. */
+async function runSiren(hub: LiveHub, device: Device, on: boolean, seconds?: number): Promise<CommandStatus> {
+  const m = /^lifesmart:local:(.+):P1$/.exec(device.id);
+  if (device.deviceType !== 'siren' || device.integrationId !== 'lifesmart' || !m) throw new AdapterError('unsupported', 'command not supported by this device');
+  if (device.availability !== 'online' || device.stale) throw new AdapterError('not_connected', 'device is offline');
+  if (on && !seconds) throw new AdapterError('invalid_state', 'a sounding needs a duration');
+  if (on && inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
+  inFlight.add(device.id);
+  try { return await hub.lifesmart.sendLight(m[1]!, 'P1', on, CMD_WAIT_MS, seconds, !on); }
+  catch (e) { throw e instanceof AdapterError ? e : new AdapterError(/already/.test(String(e)) ? 'rate_limited' : 'not_connected', e instanceof Error ? e.message : 'failed'); }
+  finally { inFlight.delete(device.id); }
+}
+
+async function runLight(hub: LiveHub, device: Device, on: boolean): Promise<CommandStatus> {
+  const m = /^lifesmart:local:(.+):(L[1-3])$/.exec(device.id);
+  if (device.deviceType !== 'light' || device.integrationId !== 'lifesmart' || !m) throw new AdapterError('unsupported', 'command not supported by this device');
+  if (device.availability !== 'online' || device.stale || device.stateAccuracy !== 'confirmed' || typeof device.state.on !== 'boolean') throw new AdapterError('not_connected', 'device is offline or its state is not confirmed');
+  if (device.state.on === on) return 'confirmed';
+  if (inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
+  inFlight.add(device.id);
+  try { return await hub.lifesmart.sendLight(m[1]!, m[2]!, on); }
+  catch (e) { throw e instanceof AdapterError ? e : new AdapterError(/already/.test(String(e)) ? 'rate_limited' : 'not_connected', e instanceof Error ? e.message : 'failed'); }
+  finally { inFlight.delete(device.id); }
 }
 
 /** Temperatures the app ever sends to an air conditioner (the same bounds the control shows); the entity's own limits may narrow them further. */

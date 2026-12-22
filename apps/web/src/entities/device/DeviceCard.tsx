@@ -2,16 +2,20 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Star } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useDeviceCommand } from '../../shared/api/home';
+import { useLightSwitch } from './useLightSwitch';
 import { useT } from '../../shared/i18n';
 import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
 import { Pill, Progress, Toggle } from '../../shared/ui';
 import { type AcState, type FridgeState, type IrrigationState, type WasherState, isConnected, statusKey, stateOf } from './model';
 import { DeviceIcon } from './DeviceIcon';
+import { kindOf, openKey } from './sensorKind';
 
 /** Compact card used in rooms and favorites; full controls live on the section pages. */
 export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
+  const light = useLightSwitch(device);
+  const busy = light.busy;
   const connected = isConnected(device);
   const s = device.state;
   let line = '';
@@ -20,7 +24,12 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
 
   switch (device.deviceType) {
     case 'light':
-      line = s.on ? `${s.brightness}%` : t('state.off');
+      if (s.readOnly) { // hub-reported channel: shown, never controlled from here
+        line = busy ? t('light.working') : connected && device.stateAccuracy === 'confirmed' ? t(s.on ? 'state.on' : 'state.off') : t('st.unknown');
+        if (light.can) control = <Toggle label={t(device.name)} checked={Boolean(s.on)} disabled={busy} onChange={() => void light.toggle()} />;
+        break;
+      }
+      line = s.on ? (typeof s.brightness === 'number' ? `${s.brightness}%` : t('state.on')) : t('state.off');
       control = <Toggle label={t(device.name)} checked={Boolean(s.on)} onChange={(on) => send({ type: 'power', on })} />;
       break;
     case 'ac': {
@@ -34,8 +43,12 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
       line = connected ? t('state.online') : t('state.notConnected'); // status only: no privacy switch until cameras are approved
       link = '/security';
       break;
+    case 'siren': // state only; nothing here can sound it
+      line = !connected || device.stateAccuracy !== 'confirmed' ? t('st.unknown') : t(s.active ? 'siren.active' : 'siren.idle');
+      link = '/security';
+      break;
     case 'door_sensor':
-      line = s.open ? t('security.open') : t('security.closed');
+      line = t(openKey(kindOf(device), !!s.open));
       link = '/security';
       break;
     case 'irrigation': {
@@ -61,15 +74,16 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
     }
   }
 
+  const tapLight = device.deviceType === 'light' && light.can; // the main area of a switchable light toggles it; the arrow opens the details
   return (
-    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''}`}
-      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) onOpen(); } : undefined}>
+    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''} ${tapLight && light.on ? 'device-lit' : ''}`}
+      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) { if (tapLight) void light.toggle(); else onOpen(); } } : undefined}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
         {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>
         {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
-        {device.deviceType === 'light' && Boolean(s.on) && (
+        {device.deviceType === 'light' && Boolean(s.on) && typeof s.brightness === 'number' && ( // a slider only for lights that report a brightness; LifeSmart switch channels do not
           <input type="range" min={1} max={100} value={Number(s.brightness)} aria-label={t('light.brightness')}
             onChange={(e) => send({ type: 'brightness', value: Number(e.target.value) })} />
         )}
