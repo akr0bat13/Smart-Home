@@ -60,6 +60,7 @@ function LifeSmartAgent({ canManage, when }: { canManage: boolean; when: (iso: s
         <dt>{t('ls.retention')}</dt><dd>{t('ls.days', { n: String(retentionDays) })}</dd>
         <dt>{t('ls.token')}</dt><dd>{token ? `${t('ls.tokenSince')} ${when(token.createdAt)}` : t('ls.tokenNone')}</dd>
       </dl>
+      {link && !link.online && link.hub !== 'auth' && <p className="muted">{t('ls.offlineNote')}</p>}
       {shown && <><p className="muted">{t('ls.tokenShown')}</p><code className="token-once" data-testid="ls-token">{shown}</code></>}
       <p className="muted">{t('ls.tokenNote')}</p>
       {canManage && <div className="sheet-actions">
