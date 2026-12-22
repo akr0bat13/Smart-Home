@@ -67,6 +67,33 @@ export function mapClimate(e: HaEntity, now: Date): Device {
   } as Device;
 }
 
+const HVAC_TO_MODE: Record<string, string> = { cool: 'cool', dry: 'dry', fan_only: 'fan', auto: 'auto', heat: 'heat' };
+const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+/**
+ * TCL Home split AC through the unofficial HA integration (cloud polling, read-only phase).
+ * Recognised by its sibling TCL-only "Beep Mode" switch, not by name; everything shown is what HA reports, nothing is inferred.
+ * No control capabilities are exposed, so the UI keeps every control disabled.
+ */
+export function mapTclClimate(all: HaEntity[], now: Date = new Date()): Device | null {
+  const e = all.find((c) => c.entity_id.startsWith('climate.') && all.some((x) => x.entity_id === `switch.${c.entity_id.slice(8).replace(/_climate$/, '')}_beep_mode_switch`));
+  if (!e) return null;
+  const a = e.attributes;
+  const offline = OFFLINE.has(e.state);
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    id: `homeassistant:${e.entity_id}`, name: String(a.friendly_name ?? 'Split AC').replace(/\s+Climate$/i, ''), manufacturer: 'TCL', model: '', deviceType: 'ac',
+    roomId: 'living', integrationId: 'homeassistant', plannedIntegrationId: 'tcl', capabilities: ['room_temp'], isDemo: false,
+    availability: offline ? 'offline' : 'online', lastSeen: e.last_updated || now.toISOString(), connectionType: 'cloud', stateAccuracy: offline ? 'unknown' : 'confirmed',
+    state: offline ? {} : {
+      on: e.state !== 'off', mode: HVAC_TO_MODE[e.state] ?? 'auto', target: n(a.temperature) ?? 0, roomTemp: n(a.current_temperature), swing: false,
+      schedule: { enabled: false, on: '18:00', off: '23:00' },
+      fan: typeof a.fan_mode === 'string' ? a.fan_mode : null, swingV: typeof a.swing_mode === 'string' ? a.swing_mode : null, swingH: typeof a.swing_horizontal_mode === 'string' ? a.swing_horizontal_mode : null,
+      tempMin: n(a.min_temp), tempMax: n(a.max_temp), fanModes: list(a.fan_modes), hvacModes: list(a.hvac_modes),
+    },
+  } as Device;
+}
+
 /** Looks up a Xiaomi MIoT property by model token and property suffix (siid_piid), e.g. ('rd01j2', 'p_3_1'). */
 const pick = (all: HaEntity[], model: string, prop: string) => all.find((e) => e.entity_id.includes(`_${model}_`) && e.entity_id.endsWith(`_${prop}`));
 const num = (e?: HaEntity) => (e && !OFFLINE.has(e.state) && e.state !== '' && Number.isFinite(Number(e.state)) ? Number(e.state) : null);

@@ -76,7 +76,8 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
       liveCommands: await enabledCapabilities(db, req.principal!.homeId), irrigationMaxMin: MAX_RUN_MIN,
-      integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt }],
+      integrations: [{ id: 'homeassistant', name: 'Home Assistant', connectionType: 'cloud', status: hub.error ? 'error' : 'connected', lastSyncAt: hub.fullSyncAt },
+        ...devices.filter((d) => d.plannedIntegrationId === 'tcl').map((d) => ({ id: 'tcl' as const, name: 'TCL Home', connectionType: 'cloud' as const, status: d.availability === 'online' ? 'connected' as const : 'error' as const, lastSyncAt: hub.fullSyncAt }))],
     }, who(req));
   };
   const write = (req: FastifyRequest, fn: () => void | Promise<void>) => Promise.resolve(fn()).then(() => view(req));
@@ -118,7 +119,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     const device = hub.devices().find((d) => d.id === id);
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
     if (cmd.type === 'irrigation_start') hub.lastStart = { at: Date.now(), userId: p.userId };
-    const status = await runLiveCommand(hub, device, cmd);
+    const status = await runLiveCommand(hub, device, cmd, cmd.type.startsWith('ac_') ? 25_000 : undefined); // the TCL cloud answers slower than the local gateway
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
 

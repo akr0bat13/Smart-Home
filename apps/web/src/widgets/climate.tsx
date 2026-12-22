@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, WifiOff } from 'lucide-react';
-import type { Device } from '@smart-home/shared';
+import type { Command, Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type AcState, can, stateOf } from '../entities/device/model';
-import { useDeviceCommand, useHome } from '../shared/api/home';
+import { ApiError, api } from '../shared/api/client';
+import { useDeviceCommand, useHome, useToast } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtNum, fmtStamp } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
@@ -33,15 +34,34 @@ export const sortClimate = (list: Device[]) => {
   return list.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
 };
 
+/** A real (Live) device is driven only through the allowlisted live commands and the owner's switches; demo devices keep the sandbox path. */
+const isReal = (d: Device, live: boolean) => live && !d.isDemo;
+const toLive = (cmd: Command) => (cmd.type === 'power' ? { type: 'ac_power', on: cmd.on } : cmd.type === 'target_temp' ? { type: 'ac_target', value: cmd.value } : null);
+
 function useAc(device: Device) {
-  const { stale: offlineApp, snapshot } = useHome();
+  const { stale: offlineApp, snapshot, act } = useHome();
   const send = useDeviceCommand(device);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const allowed = (snapshot?.access.permissions ?? []).includes('climate.control' as never);
   const truth = truthOf(device);
+  const real = isReal(device, snapshot?.appMode === 'live');
+  const caps = snapshot?.liveCommands ?? [];
+  const a = stateOf<AcState>(device);
+  const canPower = real ? caps.includes('climate.power') : can(device, 'power');
+  const canTarget = real ? caps.includes('climate.temperature') && a.on : can(device, 'target_temp');
   const usable = allowed && !offlineApp && (truth === 'confirmed' || truth === 'assumed' || truth === 'unknown');
-  const run = async (cmd: Parameters<typeof send>[0]) => { setBusy(true); try { await send(cmd); } finally { setBusy(false); } };
-  return { a: stateOf<AcState>(device), usable, busy, run, allowed };
+  const run = async (cmd: Command) => {
+    setBusy(true);
+    try {
+      if (!real) { await send(cmd); return; }
+      const body = toLive(cmd);
+      if (!body) return;
+      try { await api.liveCommand(device.id, body); } catch (e) { toast(e instanceof ApiError && e.status === 504 ? 'live.timeout' : e instanceof ApiError && e.status === 403 ? 'live.off' : 'live.failed'); }
+      await act(() => api.snapshot());
+    } finally { setBusy(false); }
+  };
+  return { a, usable, busy, run, allowed, real, canPower, canTarget };
 }
 
 /** Target temperature: the draft follows the buttons at once, one command is sent after the last press, and a limit never sends anything. */
@@ -65,7 +85,7 @@ const roomTemp = (d: Device, lang: string) => { const a = stateOf<AcState>(d); r
 export function ClimateCard({ device, onOpen }: { device: Device; onOpen: () => void }) {
   const { t, lang } = useT();
   const { snapshot } = useHome();
-  const { a, usable, run } = useAc(device);
+  const { a, usable, run, canPower, canTarget } = useAc(device);
   const room = snapshot?.rooms.find((r) => r.id === device.roomId);
   const live = device.availability === 'online';
   const sub = !live ? (device.availability === 'not_connected' ? t('state.notConnected') : t('wl.phase.offline')) : a.on ? t(`mode.${a.mode}`) : t('state.off');
@@ -76,23 +96,37 @@ export function ClimateCard({ device, onOpen }: { device: Device; onOpen: () => 
           <span className="clim-icon"><DeviceIcon type="ac" size={28} /></span>
           <span className="device-main"><strong>{t(device.name)}</strong><span className="muted">{room ? `${t(room.name)} · ` : ''}{sub}</span></span>
         </button>
-        {live && <Toggle label={`${t('climate.power')}: ${t(device.name)}`} checked={a.on} disabled={!usable} onChange={(on) => void run({ type: 'power', on })} />}
+        {live && <Toggle label={`${t('climate.power')}: ${t(device.name)}`} checked={a.on} disabled={!usable || !canPower} onChange={(on) => void run({ type: 'power', on })} />}
       </div>
       {live && a.on && (
         <div className="clim-temps">
           <div><span className="muted">{t('climate.room')}</span><strong className="temp-val">{roomTemp(device, lang)}</strong></div>
           <div className="clim-set"><span className="muted">{t('climate.set')}</span>
-            <TargetControl device={device} disabled={!usable || !can(device, 'target_temp')} /></div>
+            <TargetControl device={device} disabled={!usable || !canTarget} /></div>
         </div>)}
       <button type="button" className="clim-foot" onClick={onOpen}><ClimateStatus device={device} /><ChevronRight size={20} aria-hidden /></button>
     </article>
   );
 }
 
+type Reported = { fan?: string | null; swingV?: string | null; swingH?: string | null }; // temperature limits are not shown: HA's 16–36 is an integration setting, the unit itself reports 16–31
+/** Read-only phase: the values the device reports, shown as received (codes are not translated or guessed). */
+function ReportedAc({ a }: { a: AcState & Reported }) {
+  const { t } = useT();
+  const rows: [string, string][] = [['climate.fanNow', a.fan ?? ''], ['climate.swingV', a.swingV ?? ''], ['climate.swingH', a.swingH ?? '']];
+  const shown = rows.filter(([, v]) => v);
+  return (
+    <>
+      <div className="stack"><strong>{t('climate.mode')}</strong><span>{t(`mode.${a.mode}`)}</span></div>
+      {shown.length > 0 && <dl className="kv">{shown.map(([k, v]) => <Fragment key={k}><dt>{t(k)}</dt><dd>{v}</dd></Fragment>)}</dl>}
+    </>
+  );
+}
+
 export function ClimateSheet({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t, lang } = useT();
   const { snapshot } = useHome();
-  const { a, usable, busy, run, allowed } = useAc(device);
+  const { a, usable, busy, run, allowed, real, canPower, canTarget } = useAc(device);
   const [favs, setFavs] = useFavorites();
   const room = snapshot?.rooms.find((r) => r.id === device.roomId);
   const star = favs.includes(device.id);
@@ -107,11 +141,14 @@ export function ClimateSheet({ device, onClose }: { device: Device; onClose: () 
           {device.stateAccuracy === 'assumed' && <p className="note">{t('climate.assumedHint')}</p>}
           {device.stale && <p className="note">{t('app.stale')}{device.syncedAt ? `: ${fmtStamp(device.syncedAt, lang, snapshot?.serverTime ?? new Date().toISOString())}` : ''}</p>}
           {!allowed && <p className="field-hint">{t('climate.readOnly')}</p>}
-          <div className="zone"><strong>{t('climate.power')}</strong><Toggle label={t('climate.power')} checked={a.on} disabled={off} onChange={(on) => void run({ type: 'power', on })} /></div>
+          {real && !canPower && !canTarget && <p className="note">{t('climate.realReadOnly')}</p>}
+          {real && (canPower || canTarget) && <p className="field-hint">{t('climate.realPartial')}</p>}
+          <div className="zone"><strong>{t('climate.power')}</strong><Toggle label={t('climate.power')} checked={a.on} disabled={off || !canPower} onChange={(on) => void run({ type: 'power', on })} /></div>
           <div className="clim-temps">
             <div><span className="muted">{t('climate.room')}</span><strong className="temp-val">{roomTemp(device, lang)}</strong>{!can(device, 'room_temp') && <span className="muted small">{t('climate.noRoomTemp')}</span>}</div>
-            <div className="clim-set"><span className="muted">{t('climate.set')}</span><TargetControl device={device} disabled={off || !can(device, 'target_temp')} /></div>
+            <div className="clim-set"><span className="muted">{t('climate.set')}</span><TargetControl device={device} disabled={off || !canTarget} /></div>
           </div>
+          {real && <ReportedAc a={a as AcState & Reported} />}
           {can(device, 'mode') && <div className="stack"><strong>{t('climate.mode')}</strong>
             <Segmented label={t('climate.mode')} value={a.mode as (typeof MODES)[number]} disabled={off} options={MODES.map((m) => ({ value: m, label: t(`mode.${m}`) }))} onChange={(value) => void run({ type: 'mode', value })} /></div>}
           {can(device, 'fan') && <div className="stack"><strong>{t('climate.fan')}</strong>

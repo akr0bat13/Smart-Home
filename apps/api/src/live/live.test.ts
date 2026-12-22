@@ -59,3 +59,31 @@ it('house location: saved only when the weather provider answers for it; invalid
   expect((await call('PUT', '/api/live/home-location', loc)).statusCode).toBe(200);
   expect((await call('GET', '/api/live/home-location')).json().location).toMatchObject({ name: 'House', latitude: 8, source: 'manual' });
 });
+
+it('keeps the TCL AC pair from the gateway feed, drops unrelated climate and switches', () => {
+  const h = new LiveHub(null);
+  h.setEntities([e('climate.split_ac_climate', 'cool'), e('switch.split_ac_beep_mode_switch', 'on'), e('climate.other_thing', 'off'), e('switch.garage_light', 'on'), e('light.kitchen', 'on')]);
+  expect(h.entityList.map((x) => x.entity_id).sort()).toEqual(['climate.split_ac_climate', 'switch.split_ac_beep_mode_switch']);
+  expect(h.devices().map((d) => d.deviceType)).toEqual(['ac']);
+});
+
+it('TCL AC over HTTP: off for everyone until the owner switches it on, then the command reaches the gateway', async () => {
+  const calls: string[] = [];
+  const ac = { entity_id: 'climate.split_ac_climate', state: 'cool', attributes: { temperature: 26, min_temp: 16, max_temp: 36 }, last_updated: '2026-12-21T07:00:00Z' };
+  const acHub = new LiveHub({ states: async () => acHub.entityList, callService: async (_d: string, s: string) => { calls.push(s); acHub.setEntities([{ ...ac, state: 'off' }, e('switch.split_ac_beep_mode_switch', 'on')]); } } as never);
+  acHub.setEntities([ac, e('switch.split_ac_beep_mode_switch', 'on')]);
+  const c2 = await buildApp({ relaxLimits: true, hub: acHub, fetch: omFetch });
+  await c2.app.inject({ method: 'POST', url: '/api/auth/setup', payload: { setupToken: 'bootstrap-token-for-tests', email: 'o2@example.com', name: 'O', password: PW }, headers: H });
+  const r = await c2.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'o2@example.com', password: PW }, headers: H });
+  const ck = r.cookies.find((x) => x.name === '__Host-sh_session')!;
+  const go = (method: 'POST' | 'PUT', url: string, payload: object) => c2.app.inject({ method, url, payload, headers: { ...H, cookie: `${ck.name}=${ck.value}` } });
+  await go('POST', '/api/mode', { mode: 'live' });
+  const id = 'homeassistant:climate.split_ac_climate';
+  expect((await go('POST', `/api/live/devices/${id}/commands`, { type: 'ac_power', on: false })).statusCode).toBe(403); // switch is off by default
+  expect(calls).toEqual([]);
+  expect((await go('PUT', '/api/live/capabilities/climate.power', { enabled: true })).statusCode).toBe(200);
+  expect((await go('POST', `/api/live/devices/${id}/commands`, { type: 'ac_target', value: 24 })).statusCode).toBe(403); // another function stays off
+  expect((await go('POST', `/api/live/devices/${id}/commands`, { type: 'ac_power', on: false })).statusCode).toBe(200);
+  expect(calls).toEqual(['turn_off']);
+  await c2.app.close();
+});
