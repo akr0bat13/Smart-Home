@@ -100,3 +100,18 @@ Everything here needs the owner's decision before anything is installed. Costs: 
 cd $(mktemp -d) && git clone -q -b feature/lifesmart-local https://github.com/akr0bat13/Smart-Home.git sh && git clone -q https://github.com/MapleEve/lifesmart-for-homeassistant.git ls && git -C ls checkout -q 4e650ac586fafa95bc937368c292c7e169707e40 && python3 sh/scripts/lifesmart-probe.py 192.168.1.107 --mode listen --seconds 120 --report ~/lifesmart-report.json --lib ls/custom_components/lifesmart
 ```
 Режимы: `check`, `list`, `state`, `listen`. Отчёт без пароля, node хаба и идентификаторов устройств (dev1, dev2…). Проверено на локальном фейковом хабе (логин, список, состояния, событие, закрытие соединения), на реальном хабе режимы state/listen ещё не запускались.
+
+## Update 22.12 (v1): home agent + ingest (variant A, approved)
+
+Flow: hub (LAN, :8888) → `scripts/lifesmart-agent.py` on the MacBook → HTTPS `POST /api/agent/lifesmart` → PostgreSQL (`lifesmart_sensors`, `sensor_events`, 90 days) → live snapshot / SSE → Security, Rooms, Home.
+
+- Agent is read-only: it only logs in, reads the config and listens to pushes. The hub password never leaves the MacBook; the agent token (`lsa_…`) can only submit sensor data and is rejected by every other API.
+- Heartbeat every 60 s; full snapshot on start/reconnect (and every 6 h or when polled state differs from the last sent); otherwise only G-channel changes. Events carry a per-session `seq`; the server drops repeats, so a resend after a network error cannot duplicate history.
+- Agent silent for 150 s or hub down → devices stay with their last known state but are shown offline/stale. Hub availability is not proof of each sensor's physical state; "last change" and "last sync" are shown separately.
+- Limits: body ≤ 64 KB, 30 req/min, ≤ 50 devices and ≤ 100 events per request, strict schema.
+
+Run (MacBook, Python 3.9+; library clone as in the probe instructions):
+1. App → Settings → Integrations → LifeSmart → «Создать токен» (shown once).
+2. `caffeinate -i python3 scripts/lifesmart-agent.py --hub 192.168.1.107 --server https://<app-host> --lib <path>/custom_components/lifesmart`
+   — asks the token and the local hub password (hidden). Stop: Ctrl+C. Revoke/replace the token in the app at any time.
+3. Android check: open/close a door → Security updates within seconds and History shows it; stop the agent → after ~2.5 min the sensors become offline with the last known state; start again → fresh snapshot.
