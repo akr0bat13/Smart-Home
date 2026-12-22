@@ -170,6 +170,7 @@ class Agent:
             ret = (await msg(10))[1].get("ret")
             if ret is None: raise PermissionError("hub rejected the local password")
             node = ret[4]["base"][1]
+            fac.node, fac.node_agt = node, (ret[4].get("agt") or {}).get(1, "")  # commands are addressed to the hub's agt id; without it the hub silently ignores them
             w.write(fac.build_get_config_packet(node)); await w.drain()
             last_sync, quiet = asyncio.get_event_loop().time(), 0
             execer = asyncio.create_task(self.exec_loop(w, fac)) if not getattr(self.a, "no_commands", False) else None
