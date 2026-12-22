@@ -51,16 +51,17 @@ export function applyEvent(sensors: DoorSensor[], e: LsEvent): DoorSensor[] {
 
 /**
  * Sensors are silent while nothing happens, so silence is not a fault. Only the hub link decides trust:
- * link down -> state unknown; link up but the hub itself quiet for too long -> assumed (stale); otherwise confirmed.
+ * link down -> offline; link up but the hub itself quiet for too long -> stale; otherwise confirmed. Never 'closed' by default.
  */
 export function toDevice(s: DoorSensor, link: { online: boolean; lastContactAt: string | null }, now: string, staleMs = 10 * 60_000): Device {
   const stale = !link.lastContactAt || Date.parse(now) - Date.parse(link.lastContactAt) > staleMs;
-  const known = link.online && s.open !== null;
   return {
     id: `lifesmart:local:${s.id}`, name: s.name.replace(/ Door\/Window Sensor$/, ''), manufacturer: 'LifeSmart', model: 'SL_SC_BG_V1', roomId: '',
     deviceType: 'door_sensor', integrationId: 'lifesmart', plannedIntegrationId: 'lifesmart', isDemo: false, capabilities: [],
     availability: link.online ? 'online' : 'offline', lastSeen: s.lastSeenAt ?? now, connectionType: 'local',
-    stateAccuracy: !known ? 'unknown' : stale ? 'assumed' : 'confirmed',
-    state: known ? { open: s.open, batteryVolts: s.volts, changedAt: s.changedAt, flaps: s.flaps, missedChange: s.missedChange, stale } : {},
+    // The UI labels the last known state itself when the link is down, so `open` stays in the state; accuracy tells how far to trust it.
+    stateAccuracy: link.online && !stale && s.open !== null ? 'confirmed' : 'unknown',
+    syncedAt: link.lastContactAt ?? undefined, stale: link.online && stale,
+    state: { ...(s.open !== null && { open: s.open }), batteryVolts: s.volts, changedAt: s.changedAt, flaps: s.flaps, missedChange: s.missedChange },
   } as Device;
 }

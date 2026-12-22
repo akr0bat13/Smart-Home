@@ -55,7 +55,7 @@ export const shellRows: [string, string, string][] = [
   ['loc.confirm', 'Сохранить расположение дома?', 'Save the house location?'], ['loc.warn', 'Расположение и часовой пояс влияют на прогноз погоды и расписания полива.', 'Location and time zone affect the weather forecast and irrigation schedules.'],
   ['sec.state.open', 'Открыта', 'Open'], ['sec.state.closed', 'Закрыта', 'Closed'], ['sec.unknown', 'Состояние неизвестно', 'State unknown'], ['sec.error', 'Ошибка', 'Error'],
   ['sec.lastState', 'последнее состояние: {s}', 'last state: {s}'], ['sec.lowBattery', 'Низкий заряд', 'Low battery'],
-  ['sec.connection', 'Связь', 'Connection'], ['sec.battery', 'Заряд батареи', 'Battery'], ['sec.synced', 'Последнее обновление', 'Last update'],
+  ['sec.connection', 'Связь', 'Connection'], ['sec.battery', 'Заряд батареи', 'Battery'], ['sec.volt', 'В', 'V'], ['sec.synced', 'Последнее обновление', 'Last update'],
   ['sec.noVideo', 'Видеопросмотр недоступен', 'Video is unavailable'], ['sec.camsNotConnected', 'Камеры пока не подключены.', 'Cameras are not connected yet.'], ['sec.cameras', 'Камеры', 'Cameras'],
   ['sec.none', 'Нет подключения', 'Not connected'], ['sec.noDevices', 'Устройства не подключены', 'No devices connected'], ['sec.noDevicesHint', 'Здесь будут отображаться состояния подключённых датчиков.', 'The states of connected sensors will appear here.'],
   ['sec.sensorsUp.one', '{n} датчик на связи', '{n} sensor online'], ['sec.sensorsUp.few', '{n} датчика на связи', '{n} sensors online'], ['sec.sensorsUp.many', '{n} датчиков на связи', '{n} sensors online'],

@@ -8,6 +8,7 @@ import { BottomSheet } from '../shared/ui';
 
 export type Door = 'error' | 'offline' | 'stale' | 'unknown' | 'open' | 'closed';
 const batteryOf = (d: Device) => { const b = (d.state as { batteryPct?: unknown }).batteryPct; return typeof b === 'number' ? b : null; };
+const voltsOf = (d: Device) => { const v = (d.state as { batteryVolts?: unknown }).batteryVolts; return typeof v === 'number' ? v : null; };
 const errorOf = (d: Device) => { const e = (d.state as { error?: unknown }).error; return typeof e === 'string' && e ? e : null; };
 /** The single place that decides what a door sensor state means. An unknown value is never read as open or closed. */
 export function doorOf(d: Device): Door {
@@ -57,7 +58,7 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
   const { snapshot } = useHome();
   const [favs, setFavs] = useFavorites();
   const star = favs.includes(device.id); const room = useRoom(device);
-  const b = batteryOf(device);
+  const b = batteryOf(device), v = voltsOf(device);
   const at = (iso?: string) => (iso ? fmtStamp(iso, lang, snapshot?.serverTime ?? new Date().toISOString()) : null);
   const conn = device.availability === 'online' ? (device.stale ? t('app.stale') : t('app.online1')) : t('wl.phase.offline');
   return (
@@ -67,6 +68,7 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
       <dl className="kv">
         <dt>{t('sec.connection')}</dt><dd>{conn}</dd>
         {b !== null && <><dt>{t('sec.battery')}</dt><dd>{b}%</dd></>}
+        {b === null && v !== null && <><dt>{t('sec.battery')}</dt><dd>{v.toFixed(2)} {t('sec.volt')}</dd></>}
         {at(device.syncedAt) && <><dt>{t('sec.synced')}</dt><dd>{at(device.syncedAt)}</dd></>}
       </dl>
       <details className="about"><summary>{t('climate.about')}</summary>
