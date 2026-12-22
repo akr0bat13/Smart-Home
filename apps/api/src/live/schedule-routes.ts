@@ -5,7 +5,7 @@ import type { Permission } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../routes.js';
 import { MAX_RUN_MIN } from './commands.js';
-import { type Schedule, type Scheduler, nextRun } from './schedule.js';
+import { type Schedule, type Scheduler, forecastNote, nextRun } from './schedule.js';
 import type { WeatherNow } from './weather.js';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -22,7 +22,7 @@ const patchBody = base.partial().extend({ enabled: z.boolean().optional() });
 const settingsBody = z.object({
   past_enabled: z.boolean(), past_hours: z.number().int().min(1).max(72), past_mm: z.number().min(0).max(200),
   forecast_enabled: z.boolean(), forecast_hours: z.number().int().min(1).max(48), forecast_mm: z.number().min(0).max(200), forecast_prob: z.number().int().min(0).max(100),
-  rain_stop_enabled: z.boolean(), weather_max_age_min: z.number().int().min(10).max(720),
+  rain_stop_enabled: z.boolean(), weather_max_age_min: z.number().int().min(10).max(720), rain_now_enabled: z.boolean(), heavy_mm_h: z.number().min(0.5).max(100),
 });
 
 type Run = { schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null };
@@ -94,9 +94,9 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
   app.put('/api/live/irrigation/automation-settings', async (req) => {
     const u = live(req, 'irrigation.weather.manage');
     const s = settingsBody.parse(req.body);
-    await db.query(`insert into irrigation_automation_settings (home_id, past_enabled, past_hours, past_mm, forecast_enabled, forecast_hours, forecast_mm, forecast_prob, rain_stop_enabled, weather_max_age_min) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-      on conflict (home_id) do update set past_enabled=excluded.past_enabled, past_hours=excluded.past_hours, past_mm=excluded.past_mm, forecast_enabled=excluded.forecast_enabled, forecast_hours=excluded.forecast_hours, forecast_mm=excluded.forecast_mm, forecast_prob=excluded.forecast_prob, rain_stop_enabled=excluded.rain_stop_enabled, weather_max_age_min=excluded.weather_max_age_min`,
-    [u.homeId, s.past_enabled, s.past_hours, s.past_mm, s.forecast_enabled, s.forecast_hours, s.forecast_mm, s.forecast_prob, s.rain_stop_enabled, s.weather_max_age_min]);
+    await db.query(`insert into irrigation_automation_settings (home_id, past_enabled, past_hours, past_mm, forecast_enabled, forecast_hours, forecast_mm, forecast_prob, rain_stop_enabled, weather_max_age_min, rain_now_enabled, heavy_mm_h) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      on conflict (home_id) do update set past_enabled=excluded.past_enabled, past_hours=excluded.past_hours, past_mm=excluded.past_mm, forecast_enabled=excluded.forecast_enabled, forecast_hours=excluded.forecast_hours, forecast_mm=excluded.forecast_mm, forecast_prob=excluded.forecast_prob, rain_stop_enabled=excluded.rain_stop_enabled, weather_max_age_min=excluded.weather_max_age_min, rain_now_enabled=excluded.rain_now_enabled, heavy_mm_h=excluded.heavy_mm_h`,
+    [u.homeId, s.past_enabled, s.past_hours, s.past_mm, s.forecast_enabled, s.forecast_hours, s.forecast_mm, s.forecast_prob, s.rain_stop_enabled, s.weather_max_age_min, s.rain_now_enabled, s.heavy_mm_h]);
     return s;
   });
 
@@ -111,14 +111,16 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
       from irrigation_schedule_runs r left join lateral (select started_at, duration_sec, liters from irrigation_runs x where x.home_id = r.home_id and x.started_at >= r.planned_for and x.started_at < r.planned_for + interval '15 minutes' order by x.started_at limit 1) c on true
       where r.home_id = $1 order by r.planned_for desc limit 60`, [u.homeId]);
     const now = Date.now();
+    const wx = settings.forecast_enabled ? await d.weather(u.homeId).catch(() => null) : null; // the shared 15-minute snapshot, no extra provider call
     const automations = schedules.map((s) => {
       const next = nextRun(s, now);
+      const warn = wx?.available && next && s.weather ? forecastNote(wx.hourly, next, s.minutes, settings) : null; // informational: the run is not skipped
       return {
         id: s.id, kind: 'irrigation_schedule', category: 'garden', name: s.name, device: 'Sprinkler Controller', enabled: s.enabled, source: 'smart_home',
         trigger: s.once_date ? { type: 'once', date: s.once_date, time: s.start_time } : { type: 'time', days: s.days, time: s.start_time },
-        conditions: s.weather ? [{ type: 'weather', past: settings.past_enabled ? { hours: settings.past_hours, mm: settings.past_mm } : null, forecast: settings.forecast_enabled ? { hours: settings.forecast_hours, mm: settings.forecast_mm, probability: settings.forecast_prob } : null }] : [],
+        conditions: s.weather ? [{ type: 'weather', past: settings.past_enabled ? { hours: settings.past_hours, mm: settings.past_mm } : null, forecast: settings.forecast_enabled ? { hours: settings.forecast_hours, mm: settings.forecast_mm, probability: settings.forecast_prob } : null, rainNow: settings.rain_now_enabled ? { mmPerHour: settings.heavy_mm_h } : null, rainStop: settings.rain_stop_enabled ? { mmPerHour: settings.heavy_mm_h } : null }] : [],
         action: { type: 'irrigation_start', minutes: s.minutes },
-        next: next ? new Date(next).toISOString() : null,
+        next: next ? new Date(next).toISOString() : null, forecastWarning: warn,
         last: lastRuns.find((r) => r.schedule_id === s.id) ?? null,
       };
     });

@@ -11,10 +11,23 @@ const RAIN = new Set(['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy', 'hai
 export const isRaining = (condition?: string) => !!condition && RAIN.has(condition);
 /** Model says rain now: a rain weather code, or measurable precipitation in the latest interval. Never from probability alone. */
 export const isRainingNow = (w: Pick<WeatherNow, 'current'>) => isRaining(w.current?.condition) || (w.current?.precipitation ?? 0) > 0;
+/** Model rain intensity now in mm/h (precipitation of the latest interval divided by its length). null = the provider did not say; never read as 0. */
+export const rainIntensity = (w: Pick<WeatherNow, 'current'>): number | null => {
+  const p = w.current?.precipitation, sec = w.current?.intervalSec;
+  return typeof p === 'number' && typeof sec === 'number' && sec > 0 ? (p * 3600) / sec : null;
+};
+/** Forecast rain over the run and `hours` after it. Informational only: it never decides to skip or stop. */
+export function forecastNote(hourly: Hour[], planned: number, minutes: number, set: Settings): string | null {
+  const to = planned + minutes * 60_000 + set.forecast_hours * 3_600_000;
+  const hrs = hourly.filter((h) => { const t = Date.parse(h.datetime); return t + 3_600_000 > planned && t < to; });
+  const mm = hrs.reduce((a, h) => a + (h.precipitation ?? 0), 0);
+  const prob = Math.max(0, ...hrs.map((h) => h.precipitation_probability ?? 0));
+  return hrs.length && (mm >= set.forecast_mm || (set.forecast_prob > 0 && prob >= set.forecast_prob)) ? `forecast ${mm.toFixed(1)} mm, ${prob}%` : null;
+}
 
 export type Schedule = { id: string; name: string; start_time: string; minutes: number; days: number[]; once_date: string | null; weather: boolean; enabled: boolean; enabled_at: string | null; created_by?: string | null };
-export type Settings = { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number };
-export const DEFAULT_SETTINGS: Settings = { past_enabled: true, past_hours: 12, past_mm: 3, forecast_enabled: true, forecast_hours: 3, forecast_mm: 1, forecast_prob: 60, rain_stop_enabled: false, weather_max_age_min: 90 };
+export type Settings = { past_enabled: boolean; past_hours: number; past_mm: number; forecast_enabled: boolean; forecast_hours: number; forecast_mm: number; forecast_prob: number; rain_stop_enabled: boolean; weather_max_age_min: number; rain_now_enabled: boolean; heavy_mm_h: number };
+export const DEFAULT_SETTINGS: Settings = { past_enabled: true, past_hours: 12, past_mm: 3, forecast_enabled: true, forecast_hours: 3, forecast_mm: 1, forecast_prob: 60, rain_stop_enabled: false, weather_max_age_min: 90, rain_now_enabled: false, heavy_mm_h: 4 };
 
 const bkkDate = (ms: number) => new Date(ms + BKK).toISOString().slice(0, 10);
 const isoWeekday = (ms: number) => new Date(ms + BKK).getUTCDay() || 7;
@@ -42,7 +55,7 @@ export interface Ctx {
   s: Schedule; set: Settings; planned: number; now: number;
   ownerAuto: boolean; startEnabled: boolean; locked: boolean; creatorMayStart: boolean;
   device: { online: boolean; valve: boolean | null; conflict: boolean } | null;
-  weather: { fresh: boolean; hourly: Hour[]; rainingNow?: boolean } | null;
+  weather: { fresh: boolean; hourly: Hour[]; intensity?: number | null } | null;
   past: { mm: number | null; hours: number };
 }
 
@@ -55,16 +68,12 @@ export function decide(c: Ctx): { result: Result | 'start'; detail?: string } {
   if (c.device.valve) return { result: 'skipped_busy', detail: 'valve already open (manual or Tuya cycle)' };
   if (c.s.weather) {
     if (!c.weather || !c.weather.fresh) return { result: 'skipped_no_weather' };
-    // Raining now by the model: the same "skip if it rained" intent, checked at the moment of the start (only when the owner kept at least one rain rule on).
-    if (c.weather.rainingNow && (c.set.past_enabled || c.set.forecast_enabled)) return { result: 'skipped_rain_now', detail: 'the weather model shows rain now' };
+    // Heavy rain right now (model intensity, mm/h): only when the owner switched this protection on. Probability is never used.
+    if (c.set.rain_now_enabled && c.weather.intensity != null && c.weather.intensity >= c.set.heavy_mm_h) return { result: 'skipped_rain_now', detail: `${c.weather.intensity.toFixed(1)} mm/h now, limit ${c.set.heavy_mm_h} (model)` };
     if (c.set.past_enabled && c.past.mm !== null && c.past.mm >= c.set.past_mm) return { result: 'skipped_recent_rain', detail: `${c.past.mm.toFixed(1)} mm in ${c.set.past_hours} h (model, ${c.past.hours} h of data)` };
-    if (c.set.forecast_enabled) {
-      const to = c.planned + (c.s.minutes * 60_000) + c.set.forecast_hours * 3_600_000;
-      const hrs = c.weather.hourly.filter((h) => { const t = Date.parse(h.datetime); return t + 3_600_000 > c.planned && t < to; });
-      const mm = hrs.reduce((a, h) => a + (h.precipitation ?? 0), 0);
-      const prob = Math.max(0, ...hrs.map((h) => h.precipitation_probability ?? 0));
-      if (hrs.length && (mm >= c.set.forecast_mm || (c.set.forecast_prob > 0 && prob >= c.set.forecast_prob))) return { result: 'skipped_forecast', detail: `${mm.toFixed(1)} mm, ${prob}% (forecast)` };
-    }
+    const notes = [c.set.past_enabled && c.past.mm === null ? 'past rain not evaluated (incomplete data)' : null, c.set.rain_now_enabled && c.weather.intensity == null ? 'rain intensity not available' : null,
+      c.set.forecast_enabled ? forecastNote(c.weather.hourly, c.planned, c.s.minutes, c.set) : null].filter(Boolean);
+    return { result: 'start', detail: notes.join('; ') || undefined };
   }
   return { result: 'start' };
 }
@@ -83,7 +92,7 @@ export class Scheduler {
   private device(): Device | undefined { return this.hub.devices().find((d) => d.deviceType === 'irrigation'); }
 
   async settings(homeId: string): Promise<Settings> {
-    const [r] = await this.db.query<Settings>('select past_enabled, past_hours, past_mm::float as past_mm, forecast_enabled, forecast_hours, forecast_mm::float as forecast_mm, forecast_prob, rain_stop_enabled, weather_max_age_min from irrigation_automation_settings where home_id = $1', [homeId]);
+    const [r] = await this.db.query<Settings>('select past_enabled, past_hours, past_mm::float as past_mm, forecast_enabled, forecast_hours, forecast_mm::float as forecast_mm, forecast_prob, rain_stop_enabled, weather_max_age_min, rain_now_enabled, heavy_mm_h::float as heavy_mm_h from irrigation_automation_settings where home_id = $1', [homeId]);
     return r ?? DEFAULT_SETTINGS;
   }
 
@@ -150,16 +159,19 @@ export class Scheduler {
     if (s.weather) {
       const w = await getWx();
       const age = w.forecastAt ? (now - Date.parse(w.forecastAt)) / 60_000 : Infinity;
-      weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly, rainingNow: isRainingNow(w) } : null;
+      weather = w.available && w.hourly.length && age <= set.weather_max_age_min ? { fresh: true, hourly: w.hourly, intensity: rainIntensity(w) } : null;
       if (weather) { await storeHours(this.db, homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
     }
     const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), creatorMayStart: await this.creatorMayStart(homeId, s.created_by), device, weather, past });
     if (verdict.result !== 'start') return { result: verdict.result, detail: verdict.detail };
     if (!d) return { result: 'skipped_device_offline' };
     try {
-      this.hub.lastStart = { at: this.now(), userId: null };
+      const at = this.now();
+      this.hub.lastStart = { at, userId: null };
       const status = await runLiveCommand(this.hub, d, { type: 'irrigation_start', minutes: s.minutes });
-      return status === 'confirmed' ? { result: 'done', detail: `${s.minutes} min` } : { result: 'error', detail: `start ${status}` };
+      if (status === 'confirmed') return { result: 'done', detail: [`${s.minutes} min`, verdict.detail].filter(Boolean).join('; ') };
+      const t = this.hub.tuyaStatus; // what the controller reported when the confirmation failed: the evidence the next timeout needs
+      return { result: 'error', detail: `start ${status}; valve ${t?.switch_1 ?? '?'}, countdown_left ${t?.countdown_left ?? '?'}, ${this.now() - at} ms` };
     } catch (e) { return { result: 'error', detail: e instanceof Error ? e.message.slice(0, 120) : 'failed' }; }
   }
 
@@ -176,11 +188,12 @@ export class Scheduler {
     const w = await this.weather(homeId, 5 * 60_000).catch(() => null);
     // Stale data never stops a cycle: an old "rain" answer says nothing about now.
     const age = w?.forecastAt ? (now - Date.parse(w.forecastAt)) / 60_000 : Infinity;
-    if (!w || !w.available || age > set.weather_max_age_min || !isRainingNow(w)) return;
+    const heavy = w ? rainIntensity(w) : null;
+    if (!w || !w.available || age > set.weather_max_age_min || heavy === null || heavy < set.heavy_mm_h) return; // forecast and probability never stop a cycle
     let status = 'failed';
     try { status = await runLiveCommand(this.hub, d, { type: 'irrigation_stop' }); } catch { /* reported below */ }
     const result: Result = status === 'confirmed' ? 'stopped_rain' : 'error';
-    const detail = status === 'confirmed' ? `rain (${w.current?.condition}, weather model)` : `stop ${status}`;
+    const detail = status === 'confirmed' ? `${heavy.toFixed(1)} mm/h, limit ${set.heavy_mm_h} (weather model, not a rain gauge)` : `stop ${status}`;
     await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [a.runId, result, detail]);
     await this.audit(homeId, a.name, result, detail);
     if (status === 'confirmed') { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); } // never resumed automatically

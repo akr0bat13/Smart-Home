@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { LiveHub } from './hub.js';
-import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn } from './schedule.js';
+import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn, rainIntensity } from './schedule.js';
 import type { WeatherNow } from './weather.js';
 
 const sch: Schedule = { id: 's', name: 'Утренний', start_time: '07:00', minutes: 15, days: [1, 3, 5], once_date: null, weather: true, enabled: true, enabled_at: null };
@@ -17,13 +17,32 @@ it('plans in Asia/Bangkok: Mon/Wed/Fri 07:00, next run skips other days', () => 
 
 const ok: Ctx = { s: sch, set: DEFAULT_SETTINGS, planned: bkk('2026-12-21T07:00:00'), now: bkk('2026-12-21T07:00:10'), ownerAuto: true, startEnabled: true, locked: false, creatorMayStart: true,
   device: { online: true, valve: false, conflict: false }, weather: { fresh: true, hourly: [] }, past: { mm: 0, hours: 12 } };
-it('decide: rain now (model) skips only when a rain rule is kept on, and never from probability alone', () => {
-  const raining = { fresh: true, hourly: [], rainingNow: true };
-  expect(decide({ ...ok, weather: raining }).result).toBe('skipped_rain_now');
-  expect(decide({ ...ok, weather: raining, set: { ...DEFAULT_SETTINGS, past_enabled: false, forecast_enabled: false } }).result).toBe('start');
-  expect(decide({ ...ok, weather: { fresh: true, hourly: [], rainingNow: false } }).result).toBe('start');
-  expect(isRainingNow({ current: { condition: 'cloudy', temperature: 1, humidity: 1, windSpeed: 1, unit: '', windUnit: '', precipitation: 0 } })).toBe(false);
-  expect(isRainingNow({ current: { condition: 'cloudy', temperature: 1, humidity: 1, windSpeed: 1, unit: '', windUnit: '', precipitation: 0.3 } })).toBe(true);
+const cur = (precipitation: number | null, intervalSec: number | null = 900) => ({ current: { condition: 'cloudy', temperature: 1, humidity: 1, windSpeed: 1, unit: '', windUnit: '', precipitation, intervalSec } });
+it('rain intensity is mm per hour of the latest interval; missing data is unknown, never zero', () => {
+  expect(rainIntensity(cur(1))).toBe(4); // 1 mm in 15 min
+  expect(rainIntensity(cur(0.2))).toBeCloseTo(0.8);
+  expect(rainIntensity(cur(null))).toBeNull();
+  expect(rainIntensity(cur(1, null))).toBeNull();
+  expect(isRainingNow(cur(0.3))).toBe(true); // still used for display, not for decisions
+});
+
+const heavy = { ...DEFAULT_SETTINGS, rain_now_enabled: true };
+it('decide: heavy rain now skips only when its switch is on and the model intensity reaches the limit', () => {
+  const w = (intensity: number | null) => ({ fresh: true, hourly: [], intensity });
+  expect(decide({ ...ok, set: heavy, weather: w(5) }).result).toBe('skipped_rain_now');
+  expect(decide({ ...ok, set: heavy, weather: w(5) }).detail).toContain('5.0 mm/h');
+  expect(decide({ ...ok, set: heavy, weather: w(4) }).result).toBe('skipped_rain_now'); // the limit itself counts
+  expect(decide({ ...ok, set: heavy, weather: w(0.8) }).result).toBe('start'); // drizzle
+  expect(decide({ ...ok, weather: w(9) }).result).toBe('start'); // protection off by default
+  const unknown = decide({ ...ok, set: heavy, weather: w(null) });
+  expect(unknown.result).toBe('start'); expect(unknown.detail).toContain('intensity not available'); // not read as 0 and not as rain
+});
+
+it('decide: a forecast never skips; it is only noted. 80% probability, a heavy shower in an hour, rain after the run: all start', () => {
+  const hour = (h: number, precipitation: number, precipitation_probability: number) => ({ datetime: `2026-12-21T${String(7 + h).padStart(2, '0')}:00:00+07:00`, precipitation, precipitation_probability });
+  for (const hourly of [[hour(0, 0, 80)], [hour(1, 12, 95)], [hour(0, 0, 5), hour(1, 0, 5), hour(2, 5, 90)]]) expect(decide({ ...ok, weather: { fresh: true, hourly, intensity: 0 } }).result).toBe('start');
+  expect(decide({ ...ok, weather: { fresh: true, hourly: [hour(0, 0, 80)], intensity: 0 } }).detail).toContain('forecast');
+  expect(decide({ ...ok, set: { ...DEFAULT_SETTINGS, forecast_enabled: false }, weather: { fresh: true, hourly: [hour(0, 5, 90)], intensity: 0 } }).detail).toBeUndefined();
 });
 
 it('decide: owner switch, device, busy valve and weather each skip with their own reason', () => {
@@ -37,8 +56,9 @@ it('decide: owner switch, device, busy valve and weather each skip with their ow
   expect(decide({ ...ok, weather: null, s: { ...sch, weather: false } }).result).toBe('start'); // weather not required
   expect(decide({ ...ok, past: { mm: 4, hours: 12 } }).result).toBe('skipped_recent_rain');
   expect(decide({ ...ok, set: { ...DEFAULT_SETTINGS, past_enabled: false }, past: { mm: 4, hours: 12 } }).result).toBe('start');
-  const rain = { datetime: '2026-12-21T07:00:00+07:00', precipitation: 0.2, precipitation_probability: 80 };
-  expect(decide({ ...ok, weather: { fresh: true, hourly: [rain] } }).result).toBe('skipped_forecast');
+  expect(decide({ ...ok, past: { mm: null, hours: 0 } }).detail).toContain('not evaluated'); // missing history is not 0 mm
+  expect(decide({ ...ok, set: { ...DEFAULT_SETTINGS, past_mm: 13 }, past: { mm: 12.9, hours: 12 } }).result).toBe('start');
+  expect(decide({ ...ok, set: { ...DEFAULT_SETTINGS, past_mm: 13 }, past: { mm: 13, hours: 12 } }).result).toBe('skipped_recent_rain');
   expect(decide({ ...ok, s: { ...sch, minutes: 90 } }).result).toBe('error'); // over the max duration
 });
 
@@ -92,11 +112,12 @@ it('scheduler: starts once at the planned time, never twice, and never late', as
   clock = bkk('2026-12-21T07:00:10');
 }, 20000);
 
-it('scheduler: rain forecast and missing weather skip the run; rain during a scheduled cycle stops it', async () => {
+it('scheduler: forecast does not skip, missing weather does; heavy rain during a scheduled cycle stops it, a rainy code alone does not', async () => {
   await reset(); await addSchedule('C');
   wx = { ...wx, hourly: [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 2, precipitation_probability: 90 }] };
   await new Scheduler(ctx.db, hub, feed, () => clock).tick();
-  expect(await results()).toEqual(['skipped_forecast']);
+  expect(await results()).toEqual(['done']); // forecast is a warning, the run goes ahead
+  expect((await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs'))[0]!.detail).toContain('forecast');
 
   await reset(); await addSchedule('D');
   await new Scheduler(ctx.db, hub, async () => ({ available: false, hourly: [], daily: [] }), () => clock).tick();
@@ -109,10 +130,15 @@ it('scheduler: rain forecast and missing weather skip the run; rain during a sch
   const s = new Scheduler(ctx.db, hub, feed, () => clock);
   await s.tick();
   expect(await results()).toEqual(['done']);
-  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 0.5, intervalSec: 900 } }; // 2 mm/h: rain, but below the 4 mm/h limit
+  clock += 60_000;
+  await s.tick();
+  expect(dp.switch_1).toBe(true);
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2, intervalSec: 900 } }; // 8 mm/h
   clock += 60_000;
   await s.tick();
   expect(await results()).toEqual(['stopped_rain']);
+  expect((await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs'))[0]!.detail).toContain('8.0 mm/h');
   expect(dp.switch_1).toBe(false);
 }, 30000);
 
@@ -127,7 +153,7 @@ it('scheduler: a rule whose owner lost the right is skipped; a restart keeps the
   await new Scheduler(ctx.db, hub, feed, () => clock).tick();
   expect(await results()).toEqual(['done']);
   // backend restarts while the valve is open: a new Scheduler restores the context from PostgreSQL
-  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2, intervalSec: 900 } };
   clock += 60_000;
   await new Scheduler(ctx.db, hub, feed, () => clock).tick();
   expect(await results()).toEqual(['stopped_rain']);
@@ -135,15 +161,21 @@ it('scheduler: a rule whose owner lost the right is skipped; a restart keeps the
 }, 30000);
 
 it('scheduler: rain now blocks the start; stale weather and manual cycles are never stopped; a failed stop is reported and retried', async () => {
+  clock = bkk('2026-12-21T07:00:10');
   await reset(); await addSchedule('H');
-  wx = { ...wx, hourly: dry, current: { ...wx.current!, condition: 'cloudy', precipitation: 0.4 } };
+  wx = { ...wx, hourly: dry, current: { ...wx.current!, condition: 'cloudy', precipitation: 0.4, intervalSec: 900 } }; // 1.6 mm/h
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick();
+  expect(await results()).toEqual(['done']); // light rain, protection off: runs
+  await reset(); await addSchedule('H2');
+  await ctx.db.query('update irrigation_automation_settings set rain_now_enabled = true');
+  wx = { ...wx, current: { ...wx.current!, precipitation: 1.5 } }; // 6 mm/h
   await new Scheduler(ctx.db, hub, feed, () => clock).tick();
   expect(await results()).toEqual(['skipped_rain_now']);
   expect(sent).toEqual([]);
 
   // a cycle started by hand (no schedule): rain never stops it, even with the stop option on
   await reset();
-  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2 } };
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2, intervalSec: 900 } };
   dp.switch_1 = true; hub.setEntities([valve('open')]);
   await ctx.db.query('update irrigation_automation_settings set rain_stop_enabled = true');
   await new Scheduler(ctx.db, hub, feed, () => clock).tick();
@@ -157,7 +189,7 @@ it('scheduler: rain now blocks the start; stale weather and manual cycles are ne
   let s = new Scheduler(ctx.db, hub, feed, () => clock);
   await s.tick(); expect(await results()).toEqual(['done']);
   s = new Scheduler(ctx.db, hub, old, () => clock + 60_000);
-  wx = { ...wx, current: { ...wx.current!, condition: 'rainy' } };
+  wx = { ...wx, current: { ...wx.current!, condition: 'rainy', precipitation: 2, intervalSec: 900 } };
   await s.tick();
   expect(dp.switch_1).toBe(true); expect(await results()).toEqual(['done']);
 
@@ -174,3 +206,11 @@ it('scheduler: rain now blocks the start; stale weather and manual cycles are ne
   // never resumed: another tick does nothing
   sent.length = 0; await s.tick(); expect(sent).toEqual([]);
 }, 40000);
+
+it('a cycle started by a schedule is saved in the irrigation history (the source "schedule" used to break the insert)', async () => {
+  const run = { startedAt: Date.parse('2026-12-22T02:00:49Z'), endedAt: Date.parse('2026-12-22T02:16:11Z'), durationSec: 900, liters: 75.6, litersQuality: 'measured', observation: 'full', source: 'schedule', userId: null };
+  hub.emit('runEnd', run);
+  await new Promise((r) => setTimeout(r, 300));
+  const rows = await ctx.db.query<{ source: string; duration_sec: number }>("select source, duration_sec from irrigation_runs where source = 'schedule'");
+  expect(rows).toEqual([{ source: 'schedule', duration_sec: 900 }]);
+});
