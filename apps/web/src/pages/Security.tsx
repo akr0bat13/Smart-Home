@@ -6,7 +6,7 @@ import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { plural } from '../shared/lib/format';
 import { NoAccess, PageHeader } from '../shared/ui';
-import { CameraCard, CamerasUnavailable, DoorSensorCard, SensorSheet, doorOf } from '../widgets/security';
+import { CameraCard, CamerasUnavailable, DoorSensorCard, SensorSheet, SirenCard, doorOf } from '../widgets/security';
 
 export function Security() {
   const { snapshot } = useHome();
@@ -18,7 +18,8 @@ export function Security() {
   if (!canDoors && !canCams && !perms.includes('security.view')) return <NoAccess title={t('nav.security')} />;
   const doors = canDoors ? ofType(snapshot, 'door_sensor').filter((d) => d.availability !== 'not_connected') : []; // server order is fixed; the state never reorders cards
   const cams = canCams ? ofType(snapshot, 'camera').filter((d) => d.availability !== 'not_connected') : [];
-  const all = [...doors, ...cams];
+  const sirens = canDoors ? ofType(snapshot, 'siren').filter((d) => d.availability !== 'not_connected') : [];
+  const all = [...doors, ...cams, ...sirens];
   const up = all.filter((d) => d.availability === 'online').length;
   const pl = (base: string, n: number) => t(`${base}.${plural(lang, n, ['one', 'few', 'many'])}`, { n });
   const sub = !all.length ? t('sec.none') : up === 0 ? t('wl.phase.offline')
@@ -50,6 +51,7 @@ export function Security() {
                 <div className="grid grid-2 sec-grid">{doors.map((d) => <DoorSensorCard key={d.id} device={d} onOpen={() => setParams({ device: d.id })} />)}</div></section>
             </>
           )}
+          {sirens.length > 0 && <section className="stack"><h2>{t('dtype.siren')}</h2><div className="grid grid-2 sec-grid">{sirens.map((d) => <SirenCard key={d.id} device={d} />)}</div></section>}
           {canCams && (
             <section className="stack"><h2>{t('sec.cameras')}</h2>
               {cams.length ? <div className="grid grid-2 sec-grid">{cams.map((d) => <CameraCard key={d.id} device={d} />)}</div> : <CamerasUnavailable />}</section>

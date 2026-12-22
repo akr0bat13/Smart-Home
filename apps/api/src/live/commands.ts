@@ -4,6 +4,7 @@ import { AdapterError } from '../adapters/types.js';
 import { fridgeTargets } from '../integrations/homeassistant.js';
 import type { Db } from '../db/index.js';
 import type { LiveHub } from './hub.js';
+import { CMD_WAIT_MS } from './lifesmart-store.js';
 import { runWasher, type WasherCommand } from './washer.js';
 
 /**
@@ -11,6 +12,7 @@ import { runWasher, type WasherCommand } from './washer.js';
  * Each capability is OFF until the owner enables it in the app (table live_capabilities).
  * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
  */
+export const SIREN_MAX_S = 10;
 export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
   z.object({ type: z.literal('fridge_mode'), value: z.enum(['Custom', 'Auto', 'Super Cool', 'Super Freeze']) }),
@@ -26,17 +28,19 @@ export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ac_target'), value: z.number().int() }),
   z.object({ type: z.literal('ac_power'), on: z.boolean() }),
   z.object({ type: z.literal('light_power'), on: z.boolean() }),
+  // the siren sounds only for a short, fixed time (the relay's own timer); stopping needs no time
+  z.object({ type: z.literal('siren_power'), on: z.boolean(), seconds: z.number().int().min(1).max(SIREN_MAX_S).optional() }),
 ]);
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export type CommandStatus = 'confirmed' | 'failed' | 'timeout';
 
 /** Capabilities that exist in code; the owner can switch these on. Also the permission needed to use each. */
-export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay', 'climate.temperature', 'climate.power', 'lifesmart.light'] as const;
+export const CAPABILITIES = ['fridge.temperature', 'fridge.mode', 'irrigation.duration', 'irrigation.start', 'irrigation.weather', 'irrigation.smart', 'irrigation.auto', 'washer.settings', 'washer.start', 'washer.stop', 'washer.delay', 'climate.temperature', 'climate.power', 'lifesmart.light', 'lifesmart.siren'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
-const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, light_power: 'lifesmart.light', irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null, ac_target: 'climate.temperature', ac_power: 'climate.power' };
+const CAP: Record<LiveCommand['type'], Capability | null> = { fridge_target: 'fridge.temperature', fridge_mode: 'fridge.mode', irrigation_duration: 'irrigation.duration', irrigation_start: 'irrigation.start', irrigation_stop: null, light_power: 'lifesmart.light', siren_power: 'lifesmart.siren', irrigation_weather_mode: 'irrigation.weather', irrigation_weather_delay: 'irrigation.weather', irrigation_smart: 'irrigation.smart', washer_set: 'washer.settings', washer_delay: 'washer.delay', washer_action: null, ac_target: 'climate.temperature', ac_power: 'climate.power' };
 /** null = a safe action (closing the valve) that needs only the user's permission. */
 export const capabilityOf = (c: LiveCommand): Capability | null => (c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : CAP[c.type]);
-export const permissionOf = (c: LiveCommand): Permission => (c.type === 'light_power' ? 'lighting.control' : c.type === 'ac_target' || c.type === 'ac_power' ? 'climate.control' : c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
+export const permissionOf = (c: LiveCommand): Permission => (c.type === 'light_power' ? 'lighting.control' : c.type === 'siren_power' ? 'siren.control' : c.type === 'ac_target' || c.type === 'ac_power' ? 'climate.control' : c.type === 'irrigation_weather_mode' || c.type === 'irrigation_weather_delay' ? 'irrigation.weather' : c.type === 'irrigation_smart' ? 'irrigation.schedule' : c.type === 'washer_set' ? 'washer.settings' : c.type === 'washer_delay' ? 'washer.delay' : c.type === 'washer_action' ? (c.action === 'start' ? 'washer.start' : 'washer.stop') : c.type === 'irrigation_stop' ? 'irrigation.stop' : c.type === 'irrigation_duration' ? 'irrigation.duration' : c.type === 'irrigation_start' ? 'irrigation.start' : c.type === 'fridge_mode' ? 'fridge.mode' : 'fridge.temperature') as Permission;
 /** Longest run the app will ever ask for; the controller's own limit is 240 min. */
 export const MAX_RUN_MIN = Number(process.env.IRRIGATION_MAX_MIN ?? 60);
 export const globalLock = (env = process.env.LIVE_COMMANDS_LOCK) => env === '1' || env === 'true';
@@ -56,6 +60,7 @@ const inFlight = new Set<string>();
 /** Validates against the device's real limits, sends one HA service call, and reports confirmed only when the device state really changed. */
 export async function runLiveCommand(hub: LiveHub, device: Device, cmd: LiveCommand, confirmMs = 10_000): Promise<CommandStatus> {
   if (cmd.type === 'light_power') return runLight(hub, device, cmd.on);
+  if (cmd.type === 'siren_power') return runSiren(hub, device, cmd.on, cmd.seconds);
   const client = hub.haClient;
   if (!client) throw new AdapterError('not_connected', 'gateway not configured');
   const irrigation = cmd.type.startsWith('irrigation_');
@@ -180,6 +185,19 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
  * One channel (L1-L3) of the LifeSmart 3-gang switch, through the home agent. Only a fresh, confirmed state may be switched;
  * a channel already in the wanted state is a no-op (no repeated command); confirmed only when the hub itself reports the new value.
  */
+/** Siren: on = a timed sounding of at most SIREN_MAX_S seconds; the stop is always allowed and replaces a waiting command. Never started by anything but a person's tap. */
+async function runSiren(hub: LiveHub, device: Device, on: boolean, seconds?: number): Promise<CommandStatus> {
+  const m = /^lifesmart:local:(.+):P1$/.exec(device.id);
+  if (device.deviceType !== 'siren' || device.integrationId !== 'lifesmart' || !m) throw new AdapterError('unsupported', 'command not supported by this device');
+  if (device.availability !== 'online' || device.stale) throw new AdapterError('not_connected', 'device is offline');
+  if (on && !seconds) throw new AdapterError('invalid_state', 'a sounding needs a duration');
+  if (on && inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
+  inFlight.add(device.id);
+  try { return await hub.lifesmart.sendLight(m[1]!, 'P1', on, CMD_WAIT_MS, seconds, !on); }
+  catch (e) { throw e instanceof AdapterError ? e : new AdapterError(/already/.test(String(e)) ? 'rate_limited' : 'not_connected', e instanceof Error ? e.message : 'failed'); }
+  finally { inFlight.delete(device.id); }
+}
+
 async function runLight(hub: LiveHub, device: Device, on: boolean): Promise<CommandStatus> {
   const m = /^lifesmart:local:(.+):(L[1-3])$/.exec(device.id);
   if (device.deviceType !== 'light' || device.integrationId !== 'lifesmart' || !m) throw new AdapterError('unsupported', 'command not supported by this device');

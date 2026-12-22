@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../shared/api/client';
 import { useState } from 'react';
-import { AppWindow, ChevronRight, DoorClosed, DoorOpen, Magnet, PanelTopOpen, Pencil, Video, VideoOff } from 'lucide-react';
+import { AppWindow, BellRing, ChevronRight, DoorClosed, DoorOpen, Magnet, PanelTopOpen, Pencil, Video, VideoOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
@@ -132,6 +132,35 @@ export function SensorSheet({ device, onClose }: { device: Device; onClose: () =
           <dt>{t('climate.connection')}</dt><dd>{t(`conn.${device.connectionType}`)}</dd></dl></details>
     {editing && <DeviceMetaEditor device={device} onClose={() => setEditing(false)} />}
     </BottomSheet>
+  );
+}
+
+/** Siren: state always; sounding only when the owner enabled it, the user holds siren.control and the state is confirmed. A short fixed sounding, asked twice; stop is always one tap. */
+export function SirenCard({ device }: { device: Device }) {
+  const { t } = useT(); const room = useRoom(device);
+  const { snapshot } = useHome(); const qc = useQueryClient();
+  const [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(false);
+  const ok = device.availability === 'online' && !device.stale && device.stateAccuracy === 'confirmed';
+  const can = snapshot?.appMode === 'live' && snapshot.access.permissions.includes('siren.control') && (snapshot.liveCommands ?? []).includes('lifesmart.siren');
+  const run = async (on: boolean) => {
+    setBusy(true); setErr(false);
+    try { await api.liveCommand(device.id, on ? { type: 'siren_power', on, seconds: 5 } : { type: 'siren_power', on }); } catch { setErr(true); }
+    finally { setBusy(false); setAsk(false); void qc.invalidateQueries({ queryKey: ['snapshot'] }); }
+  };
+  const active = ok && Boolean(device.state.active);
+  return (
+    <div className="card sensor"><span className="sensor-icon"><BellRing size={30} aria-hidden /></span>
+      <span className="device-main"><strong>{t(device.name)}</strong>{room && <span className="muted">{room}</span>}
+        <span className="muted">{!ok ? t('st.unknown') : t(active ? 'siren.active' : 'siren.idle')}</span>
+        {err && <span className="sec-warn">{t('siren.err')}</span>}</span>
+      {can && ok && (ask ? (
+        <span className="sheet-actions"><span>{t('siren.confirm')}</span>
+          <button type="button" className="btn btn-lg" disabled={busy} onClick={() => setAsk(false)}>{t('sched.cancel')}</button>
+          <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => void run(true)}>{t('siren.go')}</button></span>
+      ) : (
+        <span className="sheet-actions">{active && <button type="button" className="btn btn-lg" disabled={busy} onClick={() => void run(false)}>{t('siren.stop')}</button>}
+          <button type="button" className="btn btn-stop btn-lg" disabled={busy || active} onClick={() => setAsk(true)}>{t('siren.sound')}</button></span>))}
+    </div>
   );
 }
 

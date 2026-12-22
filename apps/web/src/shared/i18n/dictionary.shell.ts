@@ -217,7 +217,7 @@ export const shellRows: [string, string, string][] = [
   ['rooms.openSection', 'Открыть раздел', 'Open section'],
   ['rooms.more', 'Подробнее', 'Details'],
   ['rooms.allTypes', 'Все', 'All'],
-  ['dtype.light', 'Свет', 'Light'], ['dtype.siren', 'Сирена', 'Siren'], ['light.working', 'Выполняется…', 'Working…'], ['err.lightNotConfirmed', 'Не подтверждено: проверьте свет', 'Not confirmed: check the light'], ['cap.lifesmart.light', 'Свет LifeSmart: включение и выключение каналов', 'LifeSmart light: switch channels on and off'], ['siren.active', 'Звучит', 'Sounding'], ['siren.idle', 'Не звучит', 'Silent'],
+  ['dtype.light', 'Свет', 'Light'], ['dtype.siren', 'Сирена', 'Siren'], ['light.working', 'Выполняется…', 'Working…'], ['err.lightNotConfirmed', 'Не подтверждено: проверьте свет', 'Not confirmed: check the light'], ['cap.lifesmart.siren', 'Сирена LifeSmart: короткое включение (до 10 с) и остановка', 'LifeSmart siren: short sounding (up to 10 s) and stop'], ['siren.sound', 'Включить на 5 с', 'Sound for 5 s'], ['siren.stop', 'Остановить сирену', 'Stop siren'], ['siren.go', 'Да, включить', 'Yes, sound it'], ['siren.confirm', 'Сирена зазвучит громко на 5 секунд. Включить?', 'The siren will sound loudly for 5 seconds. Sound it?'], ['siren.err', 'Не удалось подтвердить: проверьте сирену и остановите её вручную при необходимости', 'Not confirmed: check the siren and stop it by hand if needed'], ['cap.lifesmart.light', 'Свет LifeSmart: включение и выключение каналов', 'LifeSmart light: switch channels on and off'], ['siren.active', 'Звучит', 'Sounding'], ['siren.idle', 'Не звучит', 'Silent'],
   ['dtype.ac', 'Кондиционер', 'Air conditioner'],
   ['dtype.door_sensor', 'Датчик двери', 'Door sensor'],
   ['dtype.camera', 'Камера', 'Camera'],

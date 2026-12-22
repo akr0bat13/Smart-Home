@@ -20,6 +20,7 @@ HEARTBEAT_S, KEEPALIVE_S, RESYNC_S = 60, 60, 6 * 3600
 MAX_QUEUE = 500
 CMD_TTL_S, CMD_WAIT_S, CMD_CONFIRM_S = 30, 50, 5
 SWITCH_CLS, SWITCH_CH = "SL_SW_CP3_V3", ("L1", "L2", "L3")
+SIREN_CLS, SIREN_MAX_S = "SL_SW_MJ1_V1", 10  # a siren sounds for at most this long, whatever the server asks
 RETRY_S = 30  # first wait before reconnecting to the hub; doubles up to 5 minutes
 
 
@@ -48,10 +49,13 @@ def others_of(eps):
     return out
 
 
-def valid_cmd(c, switches, age_s):
-    """Fixed whitelist: an on/off of a channel of a known 3-gang switch, young enough. Anything else is refused, never executed."""
-    return (isinstance(c, dict) and c.get("dev") in switches and c.get("ch") in SWITCH_CH and isinstance(c.get("on"), bool)
-            and isinstance(c.get("id"), str) and 0 <= age_s <= CMD_TTL_S)
+def valid_cmd(c, switches, age_s, sirens=()):
+    """Fixed whitelist: an on/off of a channel of a known 3-gang switch, or a short sounding (1..SIREN_MAX_S s) / stop of the known siren relay, young enough.
+    Anything else is refused, never executed."""
+    if not (isinstance(c, dict) and isinstance(c.get("on"), bool) and isinstance(c.get("id"), str) and 0 <= age_s <= CMD_TTL_S): return False
+    if c.get("dev") in switches and c.get("ch") in SWITCH_CH: return "sec" not in c
+    sec = c.get("sec")
+    return c.get("dev") in sirens and c.get("ch") == "P1" and (sec is None if not c["on"] else isinstance(sec, int) and not isinstance(sec, bool) and 1 <= sec <= SIREN_MAX_S)
 
 
 def changed_states(old, new):
@@ -68,7 +72,7 @@ class Agent:
         self.sent_others, self.pending_others = {}, None
         self.wake = asyncio.Event()
         self.stop = False
-        self.switches, self.vals, self.cmdq, self.valev = set(), {}, asyncio.Queue(), asyncio.Event()  # known switch ids, last channel values, accepted commands
+        self.switches, self.sirens, self.vals, self.cmdq, self.valev = set(), set(), {}, asyncio.Queue(), asyncio.Event()  # known switch ids, last channel values, accepted commands
 
     # --- server side
     def _post(self, body):
@@ -102,20 +106,28 @@ class Agent:
             c = await self.cmdq.get()
             age = asyncio.get_event_loop().time() - c.get("_at", 0)
             status = "failed"
-            if valid_cmd(c, self.switches, age) and self.hub == "up":
+            if valid_cmd(c, self.switches, age, self.sirens) and self.hub == "up":
                 want = 1 if c["on"] else 0
+                siren = c["dev"] in self.sirens
                 try:
-                    w.write(fac.build_epset_packet(c["dev"], c["ch"], 0x81 if want else 0x80, want)); await w.drain()
+                    # siren on = the relay's own timed press (0x89, tenths of a second): it opens by itself even if this agent dies
+                    w.write(fac.build_epset_packet(c["dev"], c["ch"], 0x89 if siren and want else 0x81 if want else 0x80, c["sec"] * 10 if siren and want else want)); await w.drain()
                     end = asyncio.get_event_loop().time() + CMD_CONFIRM_S
                     while asyncio.get_event_loop().time() < end and self.vals.get((c["dev"], c["ch"])) != want:
                         self.valev.clear()
                         try: await asyncio.wait_for(self.valev.wait(), 0.5)
                         except asyncio.TimeoutError: pass
                     if self.vals.get((c["dev"], c["ch"])) == want: status = "confirmed"
+                    if siren and want:  # belt and braces: our own OFF after the time, and at once when the sounding was not confirmed
+                        asyncio.get_event_loop().call_later(c["sec"] + 2 if status == "confirmed" else 0, lambda d=c["dev"]: asyncio.ensure_future(self._siren_off(w, fac, d)))
                 except Exception as e: print(f"command failed: {type(e).__name__}")
             else: print("command refused (invalid, stale or hub down)")
             try: await asyncio.to_thread(self._post_result, c.get("id", ""), status)
             except Exception: pass
+
+    async def _siren_off(self, w, fac, dev):
+        try: w.write(fac.build_epset_packet(dev, "P1", 0x80, 0)); await w.drain()
+        except Exception as e: print(f"siren off failed: {type(e).__name__}")
 
     async def flush(self):
         """One message: heartbeat + pending snapshot + queued events. Kept on failure and resent later with the same numbers (the server drops repeats)."""
@@ -186,6 +198,7 @@ class Agent:
                 if eps is not None:
                     snap = snapshot_of(eps); oth = others_of(eps)
                     self.switches = {d for d, o in oth.items() if o["cls"] == SWITCH_CLS}
+                    self.sirens = {d for d, o in oth.items() if o["cls"] == SIREN_CLS}
                     for d, o in oth.items():
                         for n, v in o["ch"].items(): self.vals[(d, n)] = v
                     self.valev.set()
@@ -226,6 +239,9 @@ def selfcheck():
     o = others_of(sw); assert o["s"]["ch"] == {"L1": 0, "L2": 1, "L3": None} and o["p"]["ch"] == {"P1": 0} and "K" not in o["s"]["ch"]
     sw = {"s"}; ok = {"id": "c1", "dev": "s", "ch": "L2", "on": True}
     assert valid_cmd(ok, sw, 1) and not valid_cmd(ok, sw, 31) and not valid_cmd({**ok, "ch": "P1"}, sw, 1) and not valid_cmd({**ok, "dev": "x"}, sw, 1) and not valid_cmd({**ok, "on": 1}, sw, 1) and not valid_cmd({**ok, "type": "x", "id": 5}, sw, 1)
+    sr = {"p"}; on = {"id": "c2", "dev": "p", "ch": "P1", "on": True, "sec": 5}
+    assert valid_cmd({"id": "c3", "dev": "p", "ch": "P1", "on": False}, sw, 1, sr) and not valid_cmd({**on, "sec": 11}, sw, 1, sr) and not valid_cmd({**on, "sec": 0}, sw, 1, sr) and not valid_cmd({**on, "sec": True}, sw, 1, sr)
+    assert not valid_cmd({k: v for k, v in on.items() if k != "sec"}, sw, 1, sr) and not valid_cmd(on, sw, 1) and not valid_cmd({**ok, "sec": 3}, sw, 1, sr) and not valid_cmd({**on, "ch": "L1"}, sw, 1, sr)
     print("selfcheck ok")
 
 

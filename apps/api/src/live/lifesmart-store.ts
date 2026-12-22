@@ -12,7 +12,7 @@ export const AGENT_ALIVE_MS = 150_000;
  * ponytail: one home per deployment, like the Home Assistant hub; per-home maps if several homes are ever served.
  */
 /** A light command waiting for the home agent. Lives in memory only and never longer than its 30 s: nothing is replayed after a restart or a reconnect. */
-export interface LsCmd { id: string; dev: string; ch: string; on: boolean; expiresAt: number; session: string | null; status: 'pending' | 'sent' | 'confirmed' | 'failed' | 'expired' }
+export interface LsCmd { id: string; dev: string; ch: string; on: boolean; sec?: number; expiresAt: number; session: string | null; status: 'pending' | 'sent' | 'confirmed' | 'failed' | 'expired' }
 export const CMD_TTL_MS = 30_000, CMD_WAIT_MS = 12_000;
 
 export class LifeSmartStore extends EventEmitter {
@@ -44,10 +44,12 @@ export class LifeSmartStore extends EventEmitter {
   stop() { if (this.timer) clearInterval(this.timer); }
 
   /** Queue one channel command for the agent that is connected now and wait for its confirmation (the hub's own new value). */
-  async sendLight(dev: string, ch: string, on: boolean, waitMs = CMD_WAIT_MS): Promise<'confirmed' | 'failed' | 'timeout'> {
+  async sendLight(dev: string, ch: string, on: boolean, waitMs = CMD_WAIT_MS, sec?: number, force = false): Promise<'confirmed' | 'failed' | 'timeout'> {
     if (!this.online()) throw new Error('agent offline');
-    if ([...this.cmds.values()].some((c) => c.dev === dev && c.ch === ch && (c.status === 'pending' || c.status === 'sent'))) throw new Error('a command for this channel is already running');
-    const c: LsCmd = { id: randomUUID(), dev, ch, on, expiresAt: Date.now() + CMD_TTL_MS, session: this.link?.session ?? null, status: 'pending' };
+    const open = [...this.cmds.values()].filter((c) => c.dev === dev && c.ch === ch && (c.status === 'pending' || c.status === 'sent'));
+    if (open.length && !force) throw new Error('a command for this channel is already running');
+    for (const o of open) o.status = 'expired'; // a stop replaces whatever was waiting for this channel
+    const c: LsCmd = { id: randomUUID(), dev, ch, on, ...(sec ? { sec } : {}), expiresAt: Date.now() + CMD_TTL_MS, session: this.link?.session ?? null, status: 'pending' };
     this.cmds.set(c.id, c); this.emit('cmd');
     const end = Date.now() + waitMs;
     while (c.status === 'pending' || c.status === 'sent') { if (Date.now() >= end) { c.status = 'expired'; break; } await new Promise((r) => setTimeout(r, 150)); }
@@ -56,7 +58,7 @@ export class LifeSmartStore extends EventEmitter {
   }
 
   /** Long poll for the agent: pending commands for its own session, delivered once; empty after waitMs. */
-  async take(session: string, waitMs: number): Promise<{ id: string; dev: string; ch: string; on: boolean; expiresAt: number }[]> {
+  async take(session: string, waitMs: number): Promise<{ id: string; dev: string; ch: string; on: boolean; sec?: number; expiresAt: number }[]> {
     const now = () => Date.now();
     const ready = () => {
       const out: LsCmd[] = [];
@@ -73,7 +75,7 @@ export class LifeSmartStore extends EventEmitter {
       await new Promise<void>((res) => { const t = setTimeout(done, waitMs); function done() { clearTimeout(t); res(); } this.once('cmd', done); });
       got = ready();
     }
-    return got.map(({ id, dev, ch, on, expiresAt }) => ({ id, dev, ch, on, expiresAt }));
+    return got.map(({ id, dev, ch, on, sec, expiresAt }) => ({ id, dev, ch, on, ...(sec ? { sec } : {}), expiresAt }));
   }
 
   report(id: string, status: 'confirmed' | 'failed') { const c = this.cmds.get(id); if (c && c.status === 'sent') c.status = status; }

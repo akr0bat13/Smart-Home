@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { enabledCapabilities, judgeStart, liveCommandSchema, runLiveCommand, type StartSample } from './commands.js';
+import { DEFAULT_ON, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -343,4 +343,37 @@ it('light: unconfirmed result, offline agent, unknown value, wrong device and no
   await expect(runLiveCommand(r.hub, { ...r.device(), deviceType: 'siren' } as never, { type: 'light_power', on: true })).rejects.toThrow(/not supported/);
   r.hub.lifesmart.set([], { lastContactAt: new Date(Date.now() - 600_000).toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S1', lastSeq: 0 });
   await expect(runLiveCommand(r.hub, r.device(), { type: 'light_power', on: true })).rejects.toThrow();
+});
+
+function sirenRig() {
+  const hub = new LiveHub(null);
+  hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S1', lastSeq: 0 }, [{ id: 'sr', name: 'Siren', cls: 'SL_SW_MJ1_V1', ch: { P1: 0 } }]);
+  return { hub, device: () => hub.devices().find((d) => d.id === 'lifesmart:local:sr:P1')! };
+}
+
+it('siren: needs the siren permission and its own switch, a bounded duration, and is never sent without a person asking', async () => {
+  expect(permissionOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('siren.control');
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 11 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 0 }).success).toBe(false);
+  expect(DEFAULT_ON).not.toContain('lifesmart.siren'); // off until the owner enables it
+  const r = sirenRig();
+  expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // nothing is queued by merely having the device
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: true })).rejects.toThrow(/duration/);
+  await expect(runLiveCommand(r.hub, { ...r.device(), id: 'lifesmart:local:sr:L1' }, { type: 'siren_power', on: true, seconds: 5 })).rejects.toThrow(/not supported/);
+});
+
+it('siren: the agent gets dev/P1/on/seconds once; a stop replaces a waiting sounding; an expired sounding is not delivered after reconnect', async () => {
+  const r = sirenRig();
+  const on = runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: true, seconds: 5 });
+  await new Promise((x) => setTimeout(x, 50));
+  const stop = runLiveCommand(r.hub, r.device(), { type: 'siren_power', on: false });
+  await new Promise((x) => setTimeout(x, 50));
+  const got = await r.hub.lifesmart.take('S1', 0); // the sounding was replaced, only the stop remains
+  expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ dev: 'sr', ch: 'P1', on: false }); expect(got[0]).not.toHaveProperty('sec');
+  r.hub.lifesmart.report(got[0]!.id, 'confirmed');
+  expect(await stop).toBe('confirmed'); expect(await on).toBe('timeout');
+  const late = r.hub.lifesmart.sendLight('sr', 'P1', true, 200, 5); // never taken ...
+  expect(await late).toBe('timeout');
+  r.hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S2', lastSeq: 0 });
+  expect(await r.hub.lifesmart.take('S2', 0)).toEqual([]); // ... and not run after a reconnect
 });
