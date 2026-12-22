@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Bell, CalendarClock, ChevronRight, Droplets } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
+import { useLightSwitch } from '../entities/device/useLightSwitch';
 import { type AcState, type FridgeState, type IrrigationState, isActive, isConnected, statusKey, stateOf } from '../entities/device/model';
 import { kindOf, openKey } from '../entities/device/sensorKind';
 import { api } from '../shared/api/client';
@@ -31,7 +32,7 @@ function lineOf(d: Device, t: Tr, lang: 'ru' | 'en'): string {
     case 'washer': { const w = s as { status?: string; runStatus?: string | null; statusRaw?: string | null; remainingMin: number | null };
       return w.status === 'running' || w.runStatus ? `${t(statusKey(w.runStatus))}${w.remainingMin ? ` · ${hoursMin(w.remainingMin, lang)}` : ''}` : t(statusKey(w.statusRaw)); }
     case 'ac': { const a = stateOf<AcState>(d); return a.on ? `${a.target}°` : t('state.off'); }
-    case 'light': return s.on ? `${s.brightness}%` : t('state.off');
+    case 'light': return s.on ? (typeof s.brightness === 'number' ? `${s.brightness}%` : t('state.on')) : t('state.off');
     case 'door_sensor': return t(openKey(kindOf(d), !!s.open));
     default: return t('state.online');
   }
@@ -54,6 +55,18 @@ function attention(snapshot: Snap, stale: boolean, t: Tr, autoErrors: string[]) 
 function Tile({ d }: { d: Device }) {
   const { t, lang } = useT();
   const b = battery(d);
+  const light = useLightSwitch(d);
+  if (d.deviceType === 'light' && light.can) // one tap switches the light; the arrow opens its details
+    return (
+      <div className={`tile-fav ${light.on ? 'is-on' : ''}`}>
+        <button type="button" className="tile-main" disabled={light.busy} aria-pressed={Boolean(light.on)} onClick={() => void light.toggle()}>
+          <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} /></span>
+          <strong>{t(d.name)}</strong>
+          <span className="tile-val">{light.busy ? t('light.working') : t(light.on ? 'state.on' : 'state.off')}</span>
+        </button>
+        <Link to={`/rooms?device=${encodeURIComponent(d.id)}`} className="tile-go" aria-label={`${t(d.name)}: ${t('rooms.more')}`}><ChevronRight size={20} aria-hidden /></Link>
+      </div>
+    );
   return (
     <Link to={linkOf(d)} className={`tile-fav ${!isConnected(d) || d.stale ? 'is-off' : isActive(d) || (d.deviceType === 'irrigation' && lineOf(d, t, lang) === t('home.valveOpen')) ? 'is-on' : ''}`}>
       <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} /></span>

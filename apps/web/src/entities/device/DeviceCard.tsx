@@ -1,10 +1,8 @@
-import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Star } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
-import { api } from '../../shared/api/client';
-import { useDeviceCommand, useHome, useToast } from '../../shared/api/home';
+import { useDeviceCommand } from '../../shared/api/home';
+import { useLightSwitch } from './useLightSwitch';
 import { useT } from '../../shared/i18n';
 import { fmtNum, hoursMin, mmss } from '../../shared/lib/format';
 import { Pill, Progress, Toggle } from '../../shared/ui';
@@ -16,18 +14,8 @@ import { kindOf, openKey } from './sensorKind';
 export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { device: Device; starred?: boolean; onStar?: () => void; hideTitle?: boolean; onOpen?: () => void }) {
   const { t, lang } = useT();
   const send = useDeviceCommand(device);
-  const { snapshot } = useHome();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  // A LifeSmart switch channel may be switched only when the owner enabled it, the user holds lighting.control and the state is confirmed.
-  const canSwitch = device.integrationId === 'lifesmart' && device.deviceType === 'light' && snapshot?.appMode === 'live' && snapshot.access.permissions.includes('lighting.control')
-    && (snapshot.liveCommands ?? []).includes('lifesmart.light') && device.availability === 'online' && !device.stale && device.stateAccuracy === 'confirmed';
-  const switchChannel = async (on: boolean) => {
-    setBusy(true);
-    try { await api.liveCommand(device.id, { type: 'light_power', on }); } catch { toast('err.lightNotConfirmed'); }
-    finally { setBusy(false); void qc.invalidateQueries({ queryKey: ['snapshot'] }); }
-  };
+  const light = useLightSwitch(device);
+  const busy = light.busy;
   const connected = isConnected(device);
   const s = device.state;
   let line = '';
@@ -38,10 +26,10 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
     case 'light':
       if (s.readOnly) { // hub-reported channel: shown, never controlled from here
         line = busy ? t('light.working') : connected && device.stateAccuracy === 'confirmed' ? t(s.on ? 'state.on' : 'state.off') : t('st.unknown');
-        if (canSwitch) control = <Toggle label={t(device.name)} checked={Boolean(s.on)} disabled={busy} onChange={(on) => void switchChannel(on)} />;
+        if (light.can) control = <Toggle label={t(device.name)} checked={Boolean(s.on)} disabled={busy} onChange={() => void light.toggle()} />;
         break;
       }
-      line = s.on ? `${s.brightness}%` : t('state.off');
+      line = s.on ? (typeof s.brightness === 'number' ? `${s.brightness}%` : t('state.on')) : t('state.off');
       control = <Toggle label={t(device.name)} checked={Boolean(s.on)} onChange={(on) => send({ type: 'power', on })} />;
       break;
     case 'ac': {
@@ -86,9 +74,10 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
     }
   }
 
+  const tapLight = device.deviceType === 'light' && light.can; // the main area of a switchable light toggles it; the arrow opens the details
   return (
-    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''}`}
-      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) onOpen(); } : undefined}>
+    <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''} ${tapLight && light.on ? 'device-lit' : ''}`}
+      onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) { if (tapLight) void light.toggle(); else onOpen(); } } : undefined}>
       <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
       <div className="device-main">
         {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}

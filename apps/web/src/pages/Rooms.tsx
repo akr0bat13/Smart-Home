@@ -28,7 +28,7 @@ export function Rooms() {
   const { snapshot } = useHome();
   const { t, lang } = useT();
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('device')); // Home's details arrow lands here
   const [edit, setEdit] = useState(false);
   const [ty, setTy] = useState('');
   const [water, setWater] = useState(false);
