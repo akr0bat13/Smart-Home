@@ -7,11 +7,11 @@ Modes (--mode):
   state   list + current values of every device channel
   listen  state + print push events for --seconds (default 60, max 600); no polling, no reconnect
 Password: hidden prompt or env LS_LOCAL_PASSWORD; never printed or stored. ONE login attempt, no retries.
---report FILE writes an anonymised JSON (device ids/hub node replaced by dev1, dev2...).
+--report FILE writes an anonymised JSON (device ids/hub node replaced by a short hash).
 Needs a clone of MapleEve/lifesmart-for-homeassistant (--lib .../custom_components/lifesmart); only core/protocol.py is loaded.
 Tested against library commit 4e650ac586fafa95bc937368c292c7e169707e40.
 """
-import argparse, asyncio, getpass, json, os, sys, time, types
+import argparse, asyncio, getpass, hashlib, json, os, sys, time, types
 
 if sys.version_info < (3, 9):
     sys.exit("Python 3.9+ required")
@@ -100,7 +100,7 @@ async def main(a):
             eps = ((await msg())[1].get("ret") or {}).get(1, {}).get("eps")
             if eps is not None: break
         eps = eps or {}
-        ids = {d: f"dev{i+1}" for i, d in enumerate(eps)}
+        ids = {d: "d" + hashlib.sha1(d.encode()).hexdigest()[:6] for d in eps}  # stable across runs, not reversible to the hub id
         print(f"DEVICES: {len(eps)}")
         rep = {"devices": [], "events": []}
         for d, dev in eps.items():
