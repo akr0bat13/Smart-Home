@@ -94,7 +94,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
         {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>
         {device.deviceType === 'washer' && (device.state.status === 'running') && device.isDemo && <Progress value={Number(device.state.progress)} label={t(device.name)} />}
-        {device.deviceType === 'light' && Boolean(s.on) && (
+        {device.deviceType === 'light' && Boolean(s.on) && typeof s.brightness === 'number' && ( // a slider only for lights that report a brightness; LifeSmart switch channels do not
           <input type="range" min={1} max={100} value={Number(s.brightness)} aria-label={t('light.brightness')}
             onChange={(e) => send({ type: 'brightness', value: Number(e.target.value) })} />
         )}
