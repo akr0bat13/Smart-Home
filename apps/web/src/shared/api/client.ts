@@ -17,7 +17,7 @@ export interface SessionRow { id: string; userAgent: string | null; createdAt: s
 export const authEvents = { onExpired: () => {} };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) { super(code); }
+  constructor(public status: number, public code: string, public data?: unknown) { super(code); }
 }
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -31,12 +31,28 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   let data: unknown = {};
   if (text) { try { data = JSON.parse(text); } catch { if (res.ok) throw new ApiError(res.status, 'bad_response'); } }
   if (res.status === 401 && !path.startsWith('/auth/')) authEvents.onExpired();
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error', data);
   return data as T;
 }
 
 export interface LsAgent { token: { status: 'active' | 'revoked'; fingerprint: string; createdAt: string; revokedAt: string | null; lastUsedAt: string | null } | null; link: { online: boolean; hub: 'up' | 'down' | 'auth'; lastContactAt: string | null; lastSnapshotAt: string | null; version: string; deviceCount: number } | null; retentionDays: number }
+export type SecMode = 'home' | 'away' | 'night';
+export type SecState = 'disarmed' | 'arming' | 'armed' | 'entry_delay' | 'alarm' | 'limited' | 'agent_down';
+export interface SecProblem { id: string; name: string; reason: 'open' | 'offline' | 'stale' | 'unknown' }
+export interface SecModeCfg { sensors: string[] | null; exitDelay: number; entryDelay: number; notify: boolean; sirenAuto: boolean; sirenSeconds: number }
+export interface SecStatus {
+  mode: SecMode; modeAt: string; modeBy: string | null; serverTime: string; state: SecState; armedAt: string | null; entryUntil: string | null;
+  alarm: { at: string; device: string | null } | null; problems: SecProblem[]; controlledCount: number; agentOnline: boolean; unread: number;
+  config: { away: SecModeCfg; night: SecModeCfg }; sensors: { id: string; name: string }[];
+}
+export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
 export const api = {
+  security: () => request<SecStatus>('/live/security'),
+  securityMode: (mode: SecMode, force = false) => request<SecStatus>('/live/security/mode', 'POST', { mode, ...(force ? { force } : {}) }),
+  securityConfig: (config: SecStatus['config']) => request<SecStatus>('/live/security/config', 'PUT', config),
+  securityAlarmStop: () => request<SecStatus>('/live/security/alarm/stop', 'POST', {}),
+  securityEvents: (limit = 50) => request<{ items: SecEvent[] }>(`/live/security/events?limit=${limit}`),
+  securityRead: () => request<{ ok: true }>('/live/security/events/read', 'POST', {}),
   myAccess: () => request<{ expiresAt: string | null; rooms: { limited: boolean; count: number }; devices: { allowed: number; denied: number } }>('/me/access'),
   snapshot: () => request<Snapshot>('/snapshot'),
   command: (id: string, cmd: Command) => request<Snapshot>(`/devices/${id}/commands`, 'POST', cmd),

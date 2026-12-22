@@ -17,6 +17,8 @@ import { metrics } from './metrics.js';
 import { registerBackupRoutes } from './backup.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import { registerLifeSmartRoutes } from './live/lifesmart-routes.js';
+import { SecurityService } from './security/service.js';
+import { registerSecurityRoutes } from './security/routes.js';
 import { registerDeviceMetaRoutes } from './live/device-meta.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
@@ -124,6 +126,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
     if (cmd.type === 'irrigation_start') hub.lastStart = { at: Date.now(), userId: p.userId };
     const status = await runLiveCommand(hub, device, cmd, cmd.type.startsWith('ac_') ? 25_000 : undefined); // the TCL cloud answers slower than the local gateway
+    if (cmd.type === 'siren_power' && status === 'confirmed') await security.log(p.homeId, { kind: cmd.on ? 'siren_on' : 'siren_off', deviceKey: device.id, deviceName: device.name, reason: 'manual', actor: p.name, siren: cmd.on ? 'on' : 'off' }); // a person did this, no invented cause
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
 
@@ -159,7 +162,11 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
   registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
-  registerLifeSmartRoutes(app, { db, store: hub.lifesmart, strict: deps.strict, needUser, realUser });
+  const security = new SecurityService(db, { devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online() });
+  security.start(async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? null);
+  app.addHook('onClose', async () => security.stop());
+  registerSecurityRoutes(app, { svc: security, needUser, has: (req, perm) => effectivePermissions(who(req)).has(perm) });
+  registerLifeSmartRoutes(app, { db, store: hub.lifesmart, strict: deps.strict, needUser, realUser, onChange: (homeId, c) => security.onChange(homeId, c) });
   registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
   // Cycle history and consumption (real recorded cycles only).

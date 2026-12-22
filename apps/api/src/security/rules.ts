@@ -1,0 +1,55 @@
+import type { Device } from '@smart-home/shared';
+import { z } from 'zod';
+
+export type SecMode = 'home' | 'away' | 'night';
+export const ARMED: readonly SecMode[] = ['away', 'night'];
+export const FRESH_MS = 60_000;           // an open event older than this is history, never an alarm
+export const MAX_DELAY_S = 120;
+/** The automatic siren stays locked until a safe stop on link loss is proven (stage 4). The setting is stored, the engine never uses it. */
+export const AUTO_SIREN_UNLOCKED = false;
+
+export const modeCfgSchema = z.object({
+  sensors: z.array(z.string().min(1).max(100)).max(40).nullable(), // null = every door/window sensor
+  exitDelay: z.number().int().min(0).max(MAX_DELAY_S), entryDelay: z.number().int().min(0).max(MAX_DELAY_S),
+  notify: z.boolean(), sirenAuto: z.boolean(), sirenSeconds: z.number().int().min(1).max(10),
+}).strict().refine((c) => !c.sirenAuto || AUTO_SIREN_UNLOCKED, { message: 'automatic siren is locked' });
+export type ModeCfg = z.infer<typeof modeCfgSchema>;
+export const DEFAULT_CFG: Record<'away' | 'night', ModeCfg> = {
+  away: { sensors: null, exitDelay: 30, entryDelay: 30, notify: true, sirenAuto: false, sirenSeconds: 5 },
+  night: { sensors: null, exitDelay: 0, entryDelay: 30, notify: true, sirenAuto: false, sirenSeconds: 5 },
+};
+export const configSchema = z.object({ away: modeCfgSchema, night: modeCfgSchema }).strict();
+export type SecConfig = z.infer<typeof configSchema>;
+export const cfgOf = (stored: Partial<SecConfig>, mode: 'away' | 'night'): ModeCfg => ({ ...DEFAULT_CFG[mode], ...(stored[mode] ?? {}) });
+
+export const isDoor = (d: Device) => d.deviceType === 'door_sensor' && d.availability !== 'not_connected';
+export const controlled = (cfg: ModeCfg, devices: Device[]) => devices.filter((d) => isDoor(d) && (cfg.sensors === null || cfg.sensors.includes(d.id)));
+
+export type Problem = { id: string; name: string; reason: 'open' | 'offline' | 'stale' | 'unknown' };
+/** What stops a clean arming. Nothing is dropped silently: every controlled sensor that is open or not trustworthy is listed. */
+export function problemsOf(cfg: ModeCfg, devices: Device[]): Problem[] {
+  const out: Problem[] = [];
+  for (const d of controlled(cfg, devices)) {
+    const reason = d.availability !== 'online' ? 'offline' : d.stale ? 'stale' : typeof d.state.open !== 'boolean' ? 'unknown' : d.state.open ? 'open' : null;
+    if (reason) out.push({ id: d.id, name: d.name, reason });
+  }
+  return out;
+}
+
+export type SecState = 'disarmed' | 'arming' | 'armed' | 'entry_delay' | 'alarm' | 'limited' | 'agent_down';
+export function stateOf(i: { mode: SecMode; armedAt: number; now: number; alarm: boolean; entryUntil: number | null; agentOnline: boolean; problems: Problem[] }): SecState {
+  if (i.mode === 'home') return 'disarmed';
+  if (i.alarm) return 'alarm';
+  if (!i.agentOnline) return 'agent_down';
+  if (i.entryUntil && i.entryUntil > i.now) return 'entry_delay';
+  if (i.now < i.armedAt) return 'arming';
+  return i.problems.length ? 'limited' : 'armed';
+}
+
+/** Should this sensor change start an alarm sequence? Only a fresh, real "opened" event of a controlled sensor after the exit delay. */
+export function triggers(i: { mode: SecMode; cfg: ModeCfg | null; armedAt: number; now: number; id: string; open: boolean; at: string; source: 'event' | 'snapshot'; alarmActive: boolean }): 'start' | 'reconnect' | null {
+  if (i.mode === 'home' || !i.cfg || !i.open || (i.cfg.sensors !== null && !i.cfg.sensors.includes(i.id))) return null;
+  if (i.source === 'snapshot') return 'reconnect';            // found open after a reconnect: informative, not an intrusion
+  if (i.alarmActive || i.now < i.armedAt) return null;         // one alarm per arming; the exit delay is a grace period
+  return i.now - Date.parse(i.at) <= FRESH_MS ? 'start' : null; // an old event is never an alarm
+}

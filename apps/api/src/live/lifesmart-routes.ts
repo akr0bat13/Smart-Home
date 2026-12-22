@@ -26,6 +26,7 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
   db: Db; store: LifeSmartStore; strict: boolean;
   needUser: (req: FastifyRequest, p: Permission) => { homeId: string; mode: string; userId: string };
   realUser: (req: FastifyRequest) => NonNullable<FastifyRequest['principal']>;
+  onChange?: (homeId: string, c: { key: string; name: string; open: boolean; at: string; source: 'event' | 'snapshot'; eventKey: string | null }) => Promise<unknown>;
 }) {
   const { db, store } = d;
   let lastPrune = 0;
@@ -78,6 +79,7 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
       if (b.snapshot) await db.query('delete from lifesmart_sensors where home_id = $1 and not (device_key = any($2::text[]))', [homeId, ids]);
     }
     for (const h of history) await db.query(`insert into sensor_events (home_id, device_key, name, kind, at, source, event_key) values ($1,$2,$3,$4,$5,$6,$7) on conflict (home_id, event_key) do nothing`, [homeId, h.key, h.name, h.open ? 'open' : 'closed', h.at, h.source, h.eventKey]);
+    for (const h of history) await d.onChange?.(homeId, h).catch(() => undefined); // the security rules see each real change once; a failure there never loses the sensor data
     // Retention without a separate service: the first message of each day removes what is older than 90 days.
     if (nowMs - lastPrune > 24 * 3_600_000) { lastPrune = nowMs; await db.query(`delete from sensor_events where at < now() - interval '${RETENTION_DAYS} days'`); }
 

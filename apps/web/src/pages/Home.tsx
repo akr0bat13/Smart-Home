@@ -1,5 +1,8 @@
 import { clockTime, dayLabel, ruleLink, upcoming } from '../shared/lib/when';
 import { WaterSheet } from '../widgets/WaterSheet';
+import { useSecurity } from '../entities/security/useSecurity';
+import { SecurityModeCard } from '../widgets/securityMode';
+import { SecurityEvents } from '../widgets/SecurityEvents';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -104,6 +107,7 @@ export function Home() {
   const { snapshot, stale, act } = useHome();
   const { t, lang } = useT();
   const [favs] = useFavorites();
+  const sec = useSecurity();
   const [sheet, setSheet] = useState<'fav' | 'water' | 'bell' | 'offline' | null>(null);
   const perms = snapshot?.access.permissions ?? [];
   const autos = useQuery({ queryKey: ['automations'], queryFn: api.automations, enabled: perms.includes('automations.view') && snapshot?.appMode === 'live', retry: false, refetchInterval: 60_000 });
@@ -139,7 +143,7 @@ export function Home() {
             : <button type="button" className="status-line status-btn" onClick={() => setSheet('offline')}><i className="dot dot-warn" />{t('home.onlinePart', { n: online, m: linked.length })}<ChevronRight size={16} /></button>)}
         </div>
         <button type="button" className="icon-btn bell" aria-label={t('home.notifications')} onClick={() => { setSheet('bell'); if (unread.length) void act(api.readNotifications); }}>
-          <Bell size={26} strokeWidth={1.6} />{unread.length > 0 && <i className="bell-dot" />}
+          <Bell size={26} strokeWidth={1.6} />{(unread.length > 0 || (sec.status?.unread ?? 0) > 0) && <i className="bell-dot" />}
         </button>
       </header>
 
@@ -147,6 +151,7 @@ export function Home() {
 
       <div className="home-grid">
       <div className="home-main">
+      <SecurityModeCard />
       {warnings.length > 0 && (
         <section className="card attn" aria-label={t('home.attention')}>
           <span className="eyebrow">{t('home.attention')}</span>
@@ -202,6 +207,7 @@ export function Home() {
       )}
       {sheet === 'bell' && (
         <BottomSheet title={t('home.notifications')} onClose={() => setSheet(null)}>
+          <SecurityEvents onOpen={() => setSheet(null)} />
           {snapshot.notifications.length === 0 ? <p className="muted">{t('home.noNotifications')}</p> : (
             <ul className="list">{snapshot.notifications.slice(0, 20).map((n) => <li key={n.id} className="list-row"><span>{t(n.key, n.params)}</span></li>)}</ul>)}
         </BottomSheet>

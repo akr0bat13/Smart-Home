@@ -23,6 +23,7 @@ import { api } from '../shared/api/client';
 import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
+import { SecuritySettings } from '../pages/SecuritySettings';
 import { fmtTime } from '../shared/lib/format';
 import { handleBack } from '../shared/lib/back';
 import { NoAccess, PageBoundary } from '../shared/ui';
@@ -102,6 +103,7 @@ function Shell() {
             <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />
             <Route path="/appliances" element={guard('/appliances', 'nav.appliances', <Appliances />)} />
             <Route path="/security" element={guard('/security', 'nav.security', <Security />)} />
+            <Route path="/security/settings" element={guard('/security', 'nav.security', <SecuritySettings />)} />
             <Route path="/automations/*" element={guard('/automations', 'nav.automations', <Automations />)} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/profile" element={<Profile />} />
