@@ -64,7 +64,7 @@ function LifeSmartAgent({ canManage, when }: { canManage: boolean; when: (iso: s
       {shown && <><p className="muted">{t('ls.tokenShown')}</p><code className="token-once" data-testid="ls-token">{shown}</code></>}
       <p className="muted">{t('ls.tokenNote')}</p>
       {canManage && <div className="sheet-actions">
-        <button type="button" className="btn btn-lg" disabled={make.isPending} onClick={() => make.mutate()}>{t(token ? 'ls.replace' : 'ls.create')}</button>
+        <button type="button" className="btn btn-lg" disabled={make.isPending} onClick={() => make.mutate()}>{make.isPending ? t('ls.creating') : t(token ? 'ls.replace' : 'ls.create')}</button>
         {token && <button type="button" className="btn btn-stop btn-lg" disabled={revoke.isPending} onClick={() => revoke.mutate()}>{t('ls.revoke')}</button>}
       </div>}
     </Card>
