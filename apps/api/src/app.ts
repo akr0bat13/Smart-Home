@@ -18,6 +18,7 @@ import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { bangkokDay } from './live/consumption.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
+import { loadLifeSmart } from './live/lifesmart-routes.js';
 import { Scheduler } from './live/schedule.js';
 import { startRuntimeLog } from './metrics.js';
 import { weatherSource } from './live/weather.js';
@@ -97,6 +98,7 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
     const row = id ? (await db.query<{ started_at: Date | null; water_total_start: string | null; total_min: number | null }>('select started_at, water_total_start, total_min from irrigation_active where home_id = $1', [id]))[0] : undefined;
     if (row) hub.restoreRun({ startedAt: row.started_at ? new Date(row.started_at).getTime() : null, waterStart: row.water_total_start === null ? null : Number(row.water_total_start), totalMin: row.total_min });
   })().catch((e) => app.log.error(e));
+  await loadLifeSmart(db, hub.lifesmart).catch((e) => app.log.error(e));
   app.addHook('onClose', async () => hub.stop());
   const weather = weatherSource(db, { fetch: opts.fetch, haConfig: async () => (await hub.haClient?.config()) ?? null });
   const scheduler = new Scheduler(db, hub, weather);
