@@ -17,11 +17,14 @@
 | Backend restart | Nothing is remembered as "sounding" on the server; commands live 30 s and are not replayed after a reconnect. Entry delays are cancelled. |
 Decision: the server refuses `sirenAuto: true`; alarms record "auto siren off". Unlock needs the owner's physical test: short impulse, then stop the agent / cut the network and measure the real sounding time.
 
-## Automatic siren (unlocked 22.12.2026)
+## Automatic siren (built, LOCKED until the owner confirms the relay timer)
 
-Unlocked after the owner's physical test: a 5 s sounding ended by itself after 5 s and the stop button silenced it at once.
-- Per mode (Away, Night): switch `sirenAuto` (default OFF) and `sirenSeconds` 1–5 (server rejects more: only the tested time is allowed). Never in Home.
-- Goes through the same checks as a tap: global lock, owner switch "lifesmart.siren", siren online. If any fails, the alarm and notification stay and the alarm card/journal say why (`unavailable_*`).
-- One start per incident. Switching the guard off or "clear alarm" sends a stop.
-- Command TTL 30 s, bound to the agent session: a command that was not taken is never played after a reconnect.
-- Open check: the independent relay timer with the agent *stopped* (test B) is confirmed by the owner only indirectly; the first automatic physical run needs the owner's separate approval.
+Offered durations: 5, 10, 15, 30 s (default 5), separately for Away and Night. Never in Home. Default OFF.
+Two server switches that only the owner sets (Railway variables), so no code change is needed between test stages:
+- `SIREN_CONFIRMED_S` (default 5): the longest duration confirmed by a physical test. Longer options are shown as "not tested" and rejected by the server (also for the manual button).
+- `SIREN_AUTO_UNLOCKED=1`: lifts the lock on the automatic siren. Set it only after test B passed (agent stopped, siren still ends by itself).
+
+Why: the siren is started with the relay's own timed press (`0x89`, value in tenths of a second, 30 s = 300). The LifeSmart spec for SL_SW_MJ1 documents only plain on/off on P1; the timed press comes from the integration library, which sets no maximum. Whether the relay (not the hub) counts the time is not documented, so it is proven physically: the agent logs `hub reports P1=0 at +N s` and `agent sends its own OFF at +N+2 s`; if the hub reports 0 before the agent's OFF (or with the agent stopped), the timer is independent.
+Loss of backend: the agent gets no new commands. Loss of hub: only the relay's own timer matters. The agent's OFF at N+2 s is a second safety net, not the only one.
+
+Rules: one start per incident; switching guard off / "clear alarm" sends a stop; commands expire in 30 s and are bound to the agent session; the stop is always allowed; alarm and notification do not depend on the siren (journal states the reason: `unavailable_*`).

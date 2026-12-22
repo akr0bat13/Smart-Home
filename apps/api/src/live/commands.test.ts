@@ -1,3 +1,4 @@
+import { sirenAllowed } from '../security/rules.js';
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
 import { DEFAULT_ON, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
@@ -353,8 +354,10 @@ function sirenRig() {
 
 it('siren: needs the siren permission and its own switch, a bounded duration, and is never sent without a person asking', async () => {
   expect(permissionOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('siren.control');
-  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 11 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 31 }).success).toBe(false);
   expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 0 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 30 }).success).toBe(true); // the schema allows the ceiling; the owner-confirmed step (SIREN_CONFIRMED_S, 5 s by default) decides
+  expect(sirenAllowed(5)).toBe(true); expect(sirenAllowed(15)).toBe(false); expect(sirenAllowed(7)).toBe(false);
   expect(DEFAULT_ON).not.toContain('lifesmart.siren'); // off until the owner enables it
   const r = sirenRig();
   expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // nothing is queued by merely having the device

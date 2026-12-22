@@ -10,7 +10,7 @@ import { NoAccess, PageHeader, ToggleRow } from '../shared/ui';
 const DELAYS = [0, 10, 20, 30, 60, 90, 120];
 
 /** One mode's own rules. "Away" and "Night" never share a setting. */
-function ModeForm({ mode, cfg, sensors, disabled, onChange }: { mode: 'away' | 'night'; cfg: SecModeCfg; sensors: SecStatus['sensors']; disabled: boolean; onChange: (c: SecModeCfg) => void }) {
+function ModeForm({ mode, cfg, sensors, lim, disabled, onChange }: { mode: 'away' | 'night'; cfg: SecModeCfg; sensors: SecStatus['sensors']; lim: SecStatus['siren']; disabled: boolean; onChange: (c: SecModeCfg) => void }) {
   const { t } = useT();
   const all = cfg.sensors === null;
   const toggle = (id: string) => { const cur = cfg.sensors ?? sensors.map((s) => s.id); onChange({ ...cfg, sensors: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] }); };
@@ -27,9 +27,9 @@ function ModeForm({ mode, cfg, sensors, disabled, onChange }: { mode: 'away' | '
       </fieldset>
       {delay('exitDelay', t('cfg.exit'))}{delay('entryDelay', t('cfg.entry'))}
       <ToggleRow label={t('cfg.notify')} checked={cfg.notify} disabled={disabled} onChange={(v) => onChange({ ...cfg, notify: v })} />
-      <ToggleRow label={t('cfg.siren')} hint={t('cfg.sirenHint')} checked={cfg.sirenAuto} disabled={disabled} onChange={(v) => onChange({ ...cfg, sirenAuto: v })} />
+      <ToggleRow label={t('cfg.siren')} hint={t(lim.autoUnlocked ? 'cfg.sirenHint' : 'cfg.sirenLocked')} checked={cfg.sirenAuto} disabled={disabled || !lim.autoUnlocked} onChange={(v) => onChange({ ...cfg, sirenAuto: v })} />
       {cfg.sirenAuto && <label className="field"><span>{t('cfg.seconds')}</span>
-        <select value={cfg.sirenSeconds} disabled={disabled} onChange={(e) => onChange({ ...cfg, sirenSeconds: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{t('cfg.sec', { n })}</option>)}</select></label>}
+        <select value={cfg.sirenSeconds} disabled={disabled} onChange={(e) => onChange({ ...cfg, sirenSeconds: Number(e.target.value) })}>{[5, 10, 15, 30].map((n) => <option key={n} value={n} disabled={n > lim.confirmedS}>{t('cfg.sec', { n })}{n > lim.confirmedS ? ` — ${t('cfg.unconfirmed')}` : ''}</option>)}</select></label>}
     </section>
   );
 }
@@ -47,8 +47,8 @@ export function SecuritySettings() {
     <div className="stack">
       <Link to="/security" className="back"><ChevronLeft size={18} />{t('nav.security')}</Link>
       <PageHeader title={t('cfg.title')} sub={t('cfg.hint')} />
-      <ModeForm mode="away" cfg={draft.away} sensors={status.sensors} disabled={!can} onChange={(c) => setDraft({ ...draft, away: c })} />
-      <ModeForm mode="night" cfg={draft.night} sensors={status.sensors} disabled={!can} onChange={(c) => setDraft({ ...draft, night: c })} />
+      <ModeForm mode="away" cfg={draft.away} sensors={status.sensors} lim={status.siren} disabled={!can} onChange={(c) => setDraft({ ...draft, away: c })} />
+      <ModeForm mode="night" cfg={draft.night} sensors={status.sensors} lim={status.siren} disabled={!can} onChange={(c) => setDraft({ ...draft, night: c })} />
       {can && <button type="button" className="btn btn-primary btn-lg" disabled={save.isPending} onClick={() => save.mutate(draft)}>{save.isSuccess && !save.isPending ? t('cfg.saved') : t('cfg.save')}</button>}
     </div>
   );

@@ -5,6 +5,7 @@ import { fridgeTargets } from '../integrations/homeassistant.js';
 import type { Db } from '../db/index.js';
 import type { LiveHub } from './hub.js';
 import { CMD_WAIT_MS } from './lifesmart-store.js';
+import { sirenAllowed } from '../security/rules.js';
 import { runWasher, type WasherCommand } from './washer.js';
 
 /**
@@ -12,7 +13,7 @@ import { runWasher, type WasherCommand } from './washer.js';
  * Each capability is OFF until the owner enables it in the app (table live_capabilities).
  * LIVE_COMMANDS_LOCK=1 in Railway is the emergency switch: it blocks every real command regardless of the table.
  */
-export const SIREN_MAX_S = 10;
+export const SIREN_MAX_S = 30; // hard ceiling of the protocol side; what is allowed now is the owner-confirmed step (SIREN_CONFIRMED_S)
 export const liveCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fridge_target'), zone: z.enum(['fridge', 'freezer']), value: z.number().int() }),
   z.object({ type: z.literal('fridge_mode'), value: z.enum(['Custom', 'Auto', 'Super Cool', 'Super Freeze']) }),
@@ -191,6 +192,7 @@ async function runSiren(hub: LiveHub, device: Device, on: boolean, seconds?: num
   if (device.deviceType !== 'siren' || device.integrationId !== 'lifesmart' || !m) throw new AdapterError('unsupported', 'command not supported by this device');
   if (device.availability !== 'online' || device.stale) throw new AdapterError('not_connected', 'device is offline');
   if (on && !seconds) throw new AdapterError('invalid_state', 'a sounding needs a duration');
+  if (on && seconds && !sirenAllowed(seconds)) throw new AdapterError('invalid_state', 'this duration is not confirmed by a physical test yet');
   if (on && inFlight.has(device.id)) throw new AdapterError('rate_limited', 'a command for this device is already running');
   inFlight.add(device.id);
   try { return await hub.lifesmart.sendLight(m[1]!, 'P1', on, CMD_WAIT_MS, seconds, !on); }

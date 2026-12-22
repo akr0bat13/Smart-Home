@@ -5,17 +5,18 @@ export type SecMode = 'home' | 'away' | 'night';
 export const ARMED: readonly SecMode[] = ['away', 'night'];
 export const FRESH_MS = 60_000;           // an open event older than this is history, never an alarm
 export const MAX_DELAY_S = 120;
-/**
- * Automatic siren: unlocked after the owner's physical test (22.12.2026): a 5 s sounding ended by itself after 5 s, i.e. by the relay's own timer
- * (the agent's own OFF comes later, at N+2 s), and the stop button silenced it at once. Only the tested duration is allowed; raise it only after a longer physical test.
- */
-export const AUTO_SIREN_MAX_S = 5;
+/** Choices offered for a sounding; the longest one the relay's own timer is proven for is set by the owner after each physical test (stages 5 s, 15 s, 30 s). */
+export const SIREN_CHOICES = [5, 10, 15, 30] as const;
+export const sirenConfirmedS = () => Math.max(0, Number(process.env.SIREN_CONFIRMED_S ?? 5) || 0);
+/** The automatic siren stays locked until the owner confirms the independent relay timer (test B: agent stopped, siren still ends by itself) and sets SIREN_AUTO_UNLOCKED=1 in Railway. */
+export const autoSirenUnlocked = () => process.env.SIREN_AUTO_UNLOCKED === '1';
+export const sirenAllowed = (sec: number) => (SIREN_CHOICES as readonly number[]).includes(sec) && sec <= sirenConfirmedS();
 
 export const modeCfgSchema = z.object({
   sensors: z.array(z.string().min(1).max(100)).max(40).nullable(), // null = every door/window sensor
   exitDelay: z.number().int().min(0).max(MAX_DELAY_S), entryDelay: z.number().int().min(0).max(MAX_DELAY_S),
-  notify: z.boolean(), sirenAuto: z.boolean(), sirenSeconds: z.number().int().min(1).max(AUTO_SIREN_MAX_S),
-}).strict();
+  notify: z.boolean(), sirenAuto: z.boolean(), sirenSeconds: z.number().int().refine((n) => (SIREN_CHOICES as readonly number[]).includes(n), 'unsupported duration'),
+}).strict().refine((c) => !c.sirenAuto || (autoSirenUnlocked() && sirenAllowed(c.sirenSeconds)), { message: 'automatic siren is locked or the duration is not confirmed' });
 export type ModeCfg = z.infer<typeof modeCfgSchema>;
 export const DEFAULT_CFG: Record<'away' | 'night', ModeCfg> = {
   away: { sensors: null, exitDelay: 30, entryDelay: 30, notify: true, sirenAuto: false, sirenSeconds: 5 },

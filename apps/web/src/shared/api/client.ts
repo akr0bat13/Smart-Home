@@ -42,7 +42,7 @@ export interface SecProblem { id: string; name: string; reason: 'open' | 'offlin
 export interface SecModeCfg { sensors: string[] | null; exitDelay: number; entryDelay: number; notify: boolean; sirenAuto: boolean; sirenSeconds: number }
 export interface SecStatus {
   mode: SecMode; modeAt: string; modeBy: string | null; serverTime: string; state: SecState; armedAt: string | null; entryUntil: string | null;
-  alarm: { at: string; device: string | null; deviceKind: 'door' | 'window' | 'unassigned'; mode: SecMode; siren: string | null } | null; problems: SecProblem[]; controlledCount: number; excludedCount: number; unavailableCount: number; excluded: { id: string; name: string }[]; agentOnline: boolean; unread: number;
+  alarm: { at: string; device: string | null; deviceKind: 'door' | 'window' | 'unassigned'; mode: SecMode; siren: string | null } | null; problems: SecProblem[]; controlledCount: number; excludedCount: number; siren: { confirmedS: number; autoUnlocked: boolean }; unavailableCount: number; excluded: { id: string; name: string }[]; agentOnline: boolean; unread: number;
   config: { away: SecModeCfg; night: SecModeCfg }; sensors: { id: string; name: string }[];
 }
 export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: 'door' | 'window' | 'unassigned' | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }

@@ -1,6 +1,6 @@
 import type { Device } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
-import { cfgOf, configSchema, controlled, problemsOf, stateOf, triggers, unavailableOf, type Problem, type SecConfig, type SecMode } from './rules.js';
+import { autoSirenUnlocked, cfgOf, sirenAllowed, sirenConfirmedS, configSchema, controlled, problemsOf, stateOf, triggers, unavailableOf, type Problem, type SecConfig, type SecMode } from './rules.js';
 
 export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: string | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
 interface Row { mode: SecMode; mode_at: Date; mode_by: string | null; config: Partial<SecConfig>; alarm_at: Date | null; alarm_device: string | null; alarm_siren: string | null; excluded: string[]; entry_until: Date | null; entry_device: string | null }
@@ -55,6 +55,7 @@ export class SecurityService {
       armedAt: r.mode !== 'home' && now < armedAt ? new Date(armedAt).toISOString() : null,
       entryUntil: entry && entry.until > now ? new Date(entry.until).toISOString() : null,
       alarm: r.alarm_at ? { at: r.alarm_at.toISOString(), device: r.alarm_device, deviceKind: this.kindOfName(r.alarm_device), mode: r.mode, siren: r.alarm_siren } : null,
+      siren: { confirmedS: sirenConfirmedS(), autoUnlocked: autoSirenUnlocked() },
       problems, controlledCount: all.length, excludedCount: excluded.length, unavailableCount: unavailableOf(problems).length,
       excluded: excluded.map((d) => ({ id: d.id, name: d.name })), agentOnline, unread,
       config: { away: cfgOf(r.config, 'away'), night: cfgOf(r.config, 'night') },
@@ -145,8 +146,8 @@ export class SecurityService {
 
   private async raise(homeId: string, e: { deviceKey: string; deviceName: string; mode: SecMode; reason: string; dedupe: string | null }) {
     const cfg = cfgOf((await this.row(homeId)).config, e.mode === 'home' ? 'away' : e.mode);
-    const first = await this.db.query('update security_settings set alarm_at = now(), alarm_device = $2, alarm_siren = $3, entry_until = null, entry_device = null where home_id = $1 and alarm_at is null returning home_id', [homeId, e.deviceName, cfg.sirenAuto && this.o.sirenOn ? 'starting' : 'auto_off']);
-    const wantSiren = first.length > 0 && cfg.sirenAuto && !!this.o.sirenOn && e.mode !== 'home'; // one start per incident, never in Home
+    const first = await this.db.query('update security_settings set alarm_at = now(), alarm_device = $2, alarm_siren = $3, entry_until = null, entry_device = null where home_id = $1 and alarm_at is null returning home_id', [homeId, e.deviceName, cfg.sirenAuto && autoSirenUnlocked() && sirenAllowed(cfg.sirenSeconds) && this.o.sirenOn ? 'starting' : 'auto_off']);
+    const wantSiren = first.length > 0 && cfg.sirenAuto && autoSirenUnlocked() && sirenAllowed(cfg.sirenSeconds) && !!this.o.sirenOn && e.mode !== 'home'; // one start per incident, never in Home
     await this.log(homeId, { kind: 'alarm', ...e, siren: wantSiren ? 'starting' : 'auto_off', dedupe: e.dedupe ? `alarm:${e.dedupe}` : null });
     if (wantSiren) void this.startSiren(homeId, e.deviceKey, e.deviceName, e.mode, cfg.sirenSeconds); // not awaited: the agent's own request must not wait for the siren
   }

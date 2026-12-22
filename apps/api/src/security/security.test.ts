@@ -40,7 +40,11 @@ it('default is Home; viewing needs its own permission; the automatic siren is bo
   expect((await call(viewer, 'GET', '/api/live/security')).statusCode).toBe(403);
   expect((await call(viewer, 'POST', '/api/live/security/mode', { mode: 'away' })).statusCode).toBe(403);
   expect((await call(viewer, 'PUT', '/api/live/security/config', cfg({}))).statusCode).toBe(403);
-  expect((await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto: true, sirenSeconds: 6 }))).statusCode).toBe(400); // longer than the physically tested time
+  expect((await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto: true, sirenSeconds: 5 }))).statusCode).toBe(400); // locked until the owner confirms the relay timer
+  process.env.SIREN_AUTO_UNLOCKED = '1';
+  expect((await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto: true, sirenSeconds: 6 }))).statusCode).toBe(400); // not an offered duration
+  expect((await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto: true, sirenSeconds: 15 }))).statusCode).toBe(400); // longer than the confirmed step (5 s)
+  delete process.env.SIREN_AUTO_UNLOCKED;
   expect((await call(owner, 'PUT', '/api/live/security/config', cfg({ entryDelay: 999 }))).statusCode).toBe(400);
   expect((await call(owner, 'PUT', '/api/live/security/config', cfg({}, { sensors: ['lifesmart:local:a'] }))).statusCode).toBe(200);
 });
@@ -184,11 +188,12 @@ it('pure rules: unavailable or unknown sensors are listed, never skipped; entry 
 
 const door = (id: string, open: boolean) => ({ id: `lifesmart:local:${id}`, name: id, deviceType: 'door_sensor', availability: 'online', stale: false, state: { open } }) as unknown as Device;
 async function sirenRig(sirenAuto: boolean, result: 'on' | 'failed' | 'unavailable_offline' = 'on') {
+  process.env.SIREN_AUTO_UNLOCKED = '1'; process.env.SIREN_CONFIRMED_S = '30';
   const home = (await ctx.db.query<{ id: string }>('select id from homes'))[0]!.id;
   const calls: string[] = [];
   const svc = new SecurityService(ctx.db, { devices: () => [door('a', false), door('b', false)], agentOnline: () => true,
     sirenOn: async (s) => { calls.push(`on:${s}`); return result; }, sirenOff: async () => { calls.push('off'); return 'on'; } });
-  await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto, sirenSeconds: 3, entryDelay: 0, exitDelay: 0 }, { sirenAuto: false, entryDelay: 0, exitDelay: 0 }));
+  await call(owner, 'PUT', '/api/live/security/config', cfg({ sirenAuto, sirenSeconds: 5, entryDelay: 0, exitDelay: 0 }, { sirenAuto: false, entryDelay: 0, exitDelay: 0 }));
   await ctx.db.query("update security_settings set mode = 'home', alarm_at = null, alarm_siren = null, excluded = '[]' where home_id = $1", [home]);
   await svc.setMode(home, 'T', 'away');
   const open = (key: string, n: number) => svc.onChange(home, { key, name: key, open: true, at: new Date().toISOString(), source: 'event', eventKey: `sirig:${Math.random()}:${n}` });
@@ -203,14 +208,14 @@ it('automatic siren: off by default; on, it starts once per incident for the set
   const before = ((await call(owner, 'GET', '/api/live/security/events')).json().items as { id: number }[])[0]?.id ?? 0;
   await on.open('a', 1); await wait(100);
   await on.open('b', 2); await wait(100); // a second door during the incident
-  expect(on.calls).toEqual(['on:3']);   // one start only
+  expect(on.calls).toEqual(['on:5']);   // one start only
   const ev = (await call(owner, 'GET', '/api/live/security/events')).json().items as { kind: string; siren: string | null; reason: string | null }[];
   expect(ev.find((e) => e.kind === 'alarm')).toMatchObject({ siren: 'on' });
   expect(ev.find((e) => e.kind === 'siren_on')).toMatchObject({ reason: 'alarm' });
   expect(ev.filter((e) => e.kind === 'additional_open' && (e as unknown as { id: number }).id > before)).toHaveLength(1);
   expect(await on.svc.view(on.home, '00000000-0000-0000-0000-000000000000')).toMatchObject({ alarm: { siren: 'on', mode: 'away' } });
   await on.svc.setMode(on.home, 'T', 'home'); await wait(50);
-  expect(on.calls).toEqual(['on:3', 'off']); // switching the guard off stops the siren
+  expect(on.calls).toEqual(['on:5', 'off']); // switching the guard off stops the siren
 });
 
 it('automatic siren: Home never sounds it; an unreachable or failing siren is reported with its reason, the alarm and notification stay', async () => {
@@ -226,3 +231,5 @@ it('automatic siren: Home never sounds it; an unreachable or failing siren is re
   expect((await bad.svc.view(bad.home, '00000000-0000-0000-0000-000000000000')).state).toBe('alarm'); // the alarm itself is unaffected
   await bad.svc.setMode(bad.home, 'T', 'home');
 });
+
+afterAll(() => { delete process.env.SIREN_AUTO_UNLOCKED; delete process.env.SIREN_CONFIRMED_S; });

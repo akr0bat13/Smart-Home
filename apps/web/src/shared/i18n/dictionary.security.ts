@@ -35,6 +35,8 @@ export const securityRows: [string, string, string][] = [
   ['ev.title', 'Безопасность', 'Security'], ['ev.silent', 'только журнал', 'journal only'],
   ['cfg.title', 'Настройки безопасности', 'Security settings'], ['cfg.sensors', 'Контролируемые датчики', 'Watched sensors'], ['cfg.exit', 'Задержка выхода', 'Exit delay'],
   ['cfg.entry', 'Задержка входа', 'Entry delay'], ['cfg.notify', 'Уведомления о событиях', 'Event notifications'], ['cfg.siren', 'Автоматическая сирена', 'Automatic siren'],
+  ['cfg.sirenLocked', 'Автосирена заблокирована: независимое отключение сирены ещё не подтверждено физическим тестом', 'Automatic siren is locked: the siren’s independent shut-off is not confirmed by a physical test yet'],
+  ['cfg.unconfirmed', 'не проверено', 'not tested'],
   ['cfg.sirenHint', 'При тревоге в этом режиме включит сирену на заданное время. Выключена, пока вы не включите. Уведомления и журнал работают независимо от неё.', 'On an alarm in this mode the siren sounds for the set time. Off until you switch it on. Notifications and the journal work without it.'],
   ['cfg.seconds', 'Длительность звучания', 'Sounding time'], ['cfg.save', 'Сохранить', 'Save'], ['cfg.saved', 'Сохранено', 'Saved'], ['cfg.sec', '{n} с', '{n} s'],
   ['cfg.noSensors', 'Датчиков пока нет', 'No sensors yet'], ['cfg.hint', 'Режим «Дома» отключает охранные реакции; датчики и история работают всегда. Режимы настраиваются независимо.', '“Home” switches the guard reactions off; sensors and history always work. Modes are configured independently.'],
