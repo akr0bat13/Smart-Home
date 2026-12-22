@@ -13,7 +13,7 @@ const baseRows: [string, string, string][] = [
   ['banner.demo', 'Демо-режим: данные тестовые, реальные устройства не управляются', 'Demo mode: sample data, no real devices are controlled'],
   ['banner.stale', 'Нет связи. Показаны данные на {time}', 'Offline. Showing data from {time}'],
   ['err.notConnected', 'Устройство не подключено', 'Device is not connected'], ['err.action', 'Не удалось выполнить действие', 'Action failed'],
-  ['state.off', 'Выключено', 'Off'], ['state.online', 'На связи', 'Online'], ['state.idle', 'Не работает', 'Idle'],
+  ['state.off', 'Выключено', 'Off'], ['state.on', 'Включено', 'On'], ['state.online', 'На связи', 'Online'], ['state.idle', 'Не работает', 'Idle'],
   ['state.notConnected', 'Не подключено', 'Not connected'], ['events.empty', 'Событий пока нет', 'No events yet'],
   ['unit.min', 'мин', 'min'], ['fav.toggle', 'В избранное', 'Favorite'], ['light.brightness', 'Яркость', 'Brightness'],
   // home

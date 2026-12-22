@@ -4,7 +4,7 @@ import { z } from 'zod';
 export type I18nParams = Record<string, string | number>;
 
 export type DeviceType =
-  | 'light' | 'ac' | 'door_sensor' | 'camera' | 'irrigation' | 'fridge' | 'washer';
+  | 'light' | 'ac' | 'door_sensor' | 'camera' | 'irrigation' | 'fridge' | 'washer' | 'siren';
 export type StateAccuracy = 'confirmed' | 'assumed' | 'unknown';
 export type ConnectionType = 'cloud' | 'local' | 'infrared' | 'demo';
 export type Availability = 'online' | 'offline' | 'not_connected';

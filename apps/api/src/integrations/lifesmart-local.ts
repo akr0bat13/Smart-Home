@@ -65,3 +65,23 @@ export function toDevice(s: DoorSensor, link: { online: boolean; lastContactAt: 
     state: { ...(s.open !== null && { open: s.open }), batteryVolts: s.volts, changedAt: s.changedAt, flaps: s.flaps, missedChange: s.missedChange },
   } as Device;
 }
+
+/** Switch channels / siren exactly as the hub reported them. Values only; nothing here is ever sent back to a device. */
+export interface IoDevice { id: string; name: string; cls: 'SL_SW_CP3_V3' | 'SL_SW_MJ1_V1'; ch: Record<string, 0 | 1 | null> }
+const CH_NAME = (n: string, c: string) => `${n} ${c}`;
+
+/** Three read-only lights for the 3-gang switch (one per channel), one read-only siren. No capabilities, so no control is offered. */
+export function ioToDevices(io: IoDevice, link: { online: boolean; lastContactAt: string | null }, now: string, staleMs = 10 * 60_000): Device[] {
+  const stale = !link.lastContactAt || Date.parse(now) - Date.parse(link.lastContactAt) > staleMs;
+  const common = { manufacturer: 'LifeSmart', model: io.cls, integrationId: 'lifesmart', plannedIntegrationId: 'lifesmart', isDemo: false, capabilities: [] as string[], roomId: '',
+    availability: (link.online ? 'online' : 'offline') as Device['availability'], lastSeen: link.lastContactAt ?? now, connectionType: 'local' as const, syncedAt: link.lastContactAt ?? undefined, stale: link.online && stale };
+  const acc = (v: 0 | 1 | null | undefined) => (link.online && !stale && (v === 0 || v === 1) ? 'confirmed' : 'unknown');
+  if (io.cls === 'SL_SW_MJ1_V1') {
+    const v = io.ch.P1;
+    return [{ ...common, id: `lifesmart:local:${io.id}:P1`, name: io.name, deviceType: 'siren', stateAccuracy: acc(v), state: { ...(v === 0 || v === 1 ? { active: v === 1 } : {}), hubReported: true } } as Device];
+  }
+  return ['L1', 'L2', 'L3'].filter((c) => c in io.ch).map((c) => {
+    const v = io.ch[c];
+    return { ...common, id: `lifesmart:local:${io.id}:${c}`, name: CH_NAME(io.name, c), deviceType: 'light', stateAccuracy: acc(v), state: { ...(v === 0 || v === 1 ? { on: v === 1 } : {}), channel: c, readOnly: true } } as Device;
+  });
+}

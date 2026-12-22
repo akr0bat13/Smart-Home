@@ -21,6 +21,10 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
 
   switch (device.deviceType) {
     case 'light':
+      if (s.readOnly) { // hub-reported channel: shown, never controlled from here
+        line = connected && device.stateAccuracy === 'confirmed' ? t(s.on ? 'state.on' : 'state.off') : t('st.unknown');
+        break;
+      }
       line = s.on ? `${s.brightness}%` : t('state.off');
       control = <Toggle label={t(device.name)} checked={Boolean(s.on)} onChange={(on) => send({ type: 'power', on })} />;
       break;
@@ -33,6 +37,10 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
     }
     case 'camera':
       line = connected ? t('state.online') : t('state.notConnected'); // status only: no privacy switch until cameras are approved
+      link = '/security';
+      break;
+    case 'siren': // state only; nothing here can sound it
+      line = !connected || device.stateAccuracy !== 'confirmed' ? t('st.unknown') : t(s.active ? 'siren.active' : 'siren.idle');
       link = '/security';
       break;
     case 'door_sensor':

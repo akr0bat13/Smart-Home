@@ -14,6 +14,7 @@ from lifesmart_hub import channels, load_protocol, parse_schg
 
 VERSION = "1"
 SENSORS = ("SL_SC_BG_V1", "SL_SC_BG")
+OTHERS = {"SL_SW_CP3_V3": ("L1", "L2", "L3"), "SL_SW_MJ1_V1": ("P1",)}  # 3-gang switch and siren: their reported channel values, read-only
 HEARTBEAT_S, KEEPALIVE_S, RESYNC_S = 60, 60, 6 * 3600
 MAX_QUEUE = 500
 RETRY_S = 30  # first wait before reconnecting to the hub; doubles up to 5 minutes
@@ -33,6 +34,17 @@ def snapshot_of(eps):
     return out
 
 
+def others_of(eps):
+    """Switch channels and siren as the hub reports them: {id: {id, name, cls, ch: {L1: 0|1|None, ...}}}. Never sent back as a command."""
+    out = {}
+    for d, dev in eps.items():
+        names = OTHERS.get(dev.get("cls"))
+        if not names: continue
+        ch = channels(dev)
+        out[d] = {"id": d, "name": str(dev.get("name") or d)[:80], "cls": dev["cls"], "ch": {n: (ch.get(n) or {}).get("val") if (ch.get(n) or {}).get("val") in (0, 1) else None for n in names if n in ch}}
+    return out
+
+
 def changed_states(old, new):
     """A state that differs from what we last told the server means an event was missed: send a snapshot."""
     return any(old.get(k, {}).get("g") != v["g"] for k, v in new.items()) or set(old) != set(new)
@@ -44,6 +56,7 @@ class Agent:
         self.session, self.seq, self.queue, self.hub = uuid.uuid4().hex[:16], 0, [], "down"
         self.sent = {}        # last snapshot the server has
         self.pending_snapshot = None
+        self.sent_others, self.pending_others = {}, None
         self.wake = asyncio.Event()
         self.stop = False
 
@@ -58,6 +71,8 @@ class Agent:
         body = {"session": self.session, "version": VERSION, "hub": self.hub}
         snap, events = self.pending_snapshot, self.queue[:100]
         if snap is not None: body["snapshot"] = list(snap.values())
+        oth = self.pending_others
+        if oth is not None: body["devices"] = list(oth.values())
         if events: body["events"] = events
         try:
             await asyncio.to_thread(self._post, body)
@@ -68,6 +83,7 @@ class Agent:
             print(f"server unreachable ({type(e).__name__}); will retry"); return
         del self.queue[:len(events)]
         if snap is not None: self.sent, self.pending_snapshot = snap, None
+        if oth is not None: self.sent_others, self.pending_others = oth, None
 
     async def pump(self):
         while not self.stop:
@@ -114,12 +130,14 @@ class Agent:
                 body = m[1]
                 eps = (body.get("ret") or {}).get(1, {}).get("eps") if isinstance(body.get("ret"), dict) else None
                 if eps is not None:
-                    snap = snapshot_of(eps)
+                    snap = snapshot_of(eps); oth = others_of(eps)
+                    if self.hub != "up" or oth != (self.sent_others if self.pending_others is None else self.pending_others): self.pending_others = oth
                     if self.hub != "up" or changed_states(self.sent if self.pending_snapshot is None else self.pending_snapshot, snap) or asyncio.get_event_loop().time() - last_sync > RESYNC_S:
                         self.pending_snapshot, last_sync = snap, asyncio.get_event_loop().time()
                     self.hub = "up"; self.wake.set()
                 for dev, ch, chg in parse_schg(body.get("_schg") or {}):
                     if ch == "G" and "val" in chg and chg["val"] in (0, 1): self.event(dev, chg["val"])
+                    elif ch in ("L1", "L2", "L3", "P1") and "val" in chg: w.write(fac.build_get_config_packet(node)); await w.drain()  # a switch/siren changed: read the full state now
         finally:
             w.close()
 
@@ -143,6 +161,8 @@ def selfcheck():
     a = {"d1": {"g": 1}}; assert not changed_states(a, {"d1": {"g": 1}}) and changed_states(a, {"d1": {"g": 0}}) and changed_states(a, {})
     eps = {"d1": {"cls": "SL_SC_BG_V1", "name": "1CUBE", "_chd": {"m": {"_chd": {"G": {"val": 0}, "V": {"rv": 3.04}}}}}, "d2": {"cls": "SL_SW_MJ1_V1", "name": "siren"}, "d3": {"cls": "SL_SC_BG_V1", "name": "x", "_chd": {"m": {"_chd": {"G": {"val": 7}}}}}}
     s = snapshot_of(eps); assert set(s) == {"d1", "d3"} and s["d1"] == {"id": "d1", "name": "1CUBE", "cls": "SL_SC_BG_V1", "g": 0, "volts": 3.04} and s["d3"]["g"] is None
+    sw = {"s": {"cls": "SL_SW_CP3_V3", "name": "Smart Light Switch", "_chd": {"m": {"_chd": {"L1": {"val": 0}, "L2": {"val": 1}, "L3": {"val": 9}, "K": {"val": 1}}}}}, "p": {"cls": "SL_SW_MJ1_V1", "name": "siren!!", "_chd": {"m": {"_chd": {"P1": {"val": 0}}}}}}
+    o = others_of(sw); assert o["s"]["ch"] == {"L1": 0, "L2": 1, "L3": None} and o["p"]["ch"] == {"P1": 0} and "K" not in o["s"]["ch"]
     print("selfcheck ok")
 
 

@@ -217,7 +217,7 @@ export const shellRows: [string, string, string][] = [
   ['rooms.openSection', 'Открыть раздел', 'Open section'],
   ['rooms.more', 'Подробнее', 'Details'],
   ['rooms.allTypes', 'Все', 'All'],
-  ['dtype.light', 'Свет', 'Light'],
+  ['dtype.light', 'Свет', 'Light'], ['dtype.siren', 'Сирена', 'Siren'], ['siren.active', 'Звучит', 'Sounding'], ['siren.idle', 'Не звучит', 'Silent'],
   ['dtype.ac', 'Кондиционер', 'Air conditioner'],
   ['dtype.door_sensor', 'Датчик двери', 'Door sensor'],
   ['dtype.camera', 'Камера', 'Camera'],

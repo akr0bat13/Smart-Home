@@ -4,17 +4,18 @@ import { z } from 'zod';
 import { canSeeDevice, type Permission } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../routes.js';
-import { applyEvent, sensorsFromSnapshot, type DoorSensor, type LsRawDevice } from '../integrations/lifesmart-local.js';
+import { applyEvent, sensorsFromSnapshot, type DoorSensor, type IoDevice, type LsRawDevice } from '../integrations/lifesmart-local.js';
 import type { LifeSmartStore, LsLink } from './lifesmart-store.js';
 
 export const RETENTION_DAYS = 90;
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const dev = z.object({ id: z.string().min(1).max(80), name: z.string().min(1).max(80), cls: z.string().max(40), g: z.union([z.literal(0), z.literal(1)]).nullable(), volts: z.number().min(0).max(10).nullable() }).strict();
 const ev = z.object({ seq: z.number().int().min(1).max(2 ** 40), id: z.string().min(1).max(80), at: z.string().datetime(), val: z.union([z.literal(0), z.literal(1)]), volts: z.number().min(0).max(10).optional() }).strict();
+const io = z.object({ id: z.string().min(1).max(80), name: z.string().min(1).max(80), cls: z.enum(['SL_SW_CP3_V3', 'SL_SW_MJ1_V1']), ch: z.record(z.string().regex(/^(L[1-3]|P1)$/), z.union([z.literal(0), z.literal(1)]).nullable()) }).strict();
 /** One message type: a heartbeat is a message without snapshot and events. */
 export const ingestBody = z.object({
   session: z.string().min(8).max(40), version: z.string().max(20), hub: z.enum(['up', 'down', 'auth']),
-  snapshot: z.array(dev).max(50).optional(), events: z.array(ev).max(100).optional(),
+  snapshot: z.array(dev).max(50).optional(), events: z.array(ev).max(100).optional(), devices: z.array(io).max(20).optional(),
 }).strict();
 
 /**
@@ -79,7 +80,13 @@ export function registerLifeSmartRoutes(app: FastifyInstance, d: {
     // Retention without a separate service: the first message of each day removes what is older than 90 days.
     if (nowMs - lastPrune > 24 * 3_600_000) { lastPrune = nowMs; await db.query(`delete from sensor_events where at < now() - interval '${RETENTION_DAYS} days'`); }
 
-    store.set(sensors, link);
+    let others = store.io;
+    if (b.devices) {
+      others = b.devices;
+      for (const x of others) await db.query('insert into lifesmart_io (home_id, device_key, device) values ($1,$2,$3) on conflict (home_id, device_key) do update set device = excluded.device, updated_at = now()', [homeId, x.id, JSON.stringify(x)]);
+      await db.query('delete from lifesmart_io where home_id = $1 and not (device_key = any($2::text[]))', [homeId, others.map((x) => x.id)]);
+    }
+    store.set(sensors, link, others);
     return { ok: true, serverTime: now, accepted, changes: history.length };
   });
 
@@ -125,5 +132,6 @@ export async function loadLifeSmart(db: Db, store: LifeSmartStore) {
   const l = (await db.query<{ last_contact_at: Date | null; last_snapshot_at: Date | null; hub: LsLink['hub']; agent_version: string | null; session: string | null; last_seq: string }>('select * from lifesmart_link where home_id = $1', [home.id]))[0];
   if (!l) return;
   const rows = await db.query<{ sensor: DoorSensor }>('select sensor from lifesmart_sensors where home_id = $1', [home.id]);
-  store.set(rows.map((r) => r.sensor), { lastContactAt: l.last_contact_at?.toISOString() ?? null, lastSnapshotAt: l.last_snapshot_at?.toISOString() ?? null, hub: l.hub, version: l.agent_version, session: l.session, lastSeq: Number(l.last_seq) });
+  const io = (await db.query<{ device: IoDevice }>('select device from lifesmart_io where home_id = $1', [home.id])).map((r) => r.device);
+  store.set(rows.map((r) => r.sensor), { lastContactAt: l.last_contact_at?.toISOString() ?? null, lastSnapshotAt: l.last_snapshot_at?.toISOString() ?? null, hub: l.hub, version: l.agent_version, session: l.session, lastSeq: Number(l.last_seq) }, io);
 }
