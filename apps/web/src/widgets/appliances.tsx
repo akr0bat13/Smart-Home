@@ -122,7 +122,7 @@ function useSend() {
   const caps = snapshot?.liveCommands ?? [];
   const send = async (d: Device, cmd: object): Promise<string | null> => {
     try { await api.liveCommand(d.id, cmd); return null; }
-    catch (e) { return t(e instanceof ApiError && e.status === 504 ? 'live.timeout' : e instanceof ApiError && e.status === 403 ? 'live.off' : 'live.failed'); }
+    catch (e) { return t(e instanceof ApiError && e.status === 504 ? 'live.timeout' : e instanceof ApiError && e.status === 403 ? 'live.off' : e instanceof ApiError && e.status === 409 ? 'washer.refused' : 'live.failed'); }
   };
   return { send, allowed: (p: string) => perms.includes(p as never), enabled: (c: string) => caps.includes(c), on: (c: string) => perms.includes(c as never) && caps.includes(c) };
 }

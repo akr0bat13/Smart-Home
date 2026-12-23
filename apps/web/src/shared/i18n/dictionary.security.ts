@@ -36,6 +36,7 @@ export const securityRows: [string, string, string][] = [
   ['cfg.title', 'Настройки безопасности', 'Security settings'], ['cfg.sensors', 'Контролируемые датчики', 'Watched sensors'], ['cfg.exit', 'Задержка выхода', 'Exit delay'],
   ['cfg.entry', 'Задержка входа', 'Entry delay'], ['cfg.notify', 'Уведомления о событиях', 'Event notifications'], ['cfg.siren', 'Автоматическая сирена', 'Automatic siren'],
   ['cfg.sirenLocked', 'Автосирена заблокирована: независимое отключение сирены ещё не подтверждено физическим тестом', 'Automatic siren is locked: the siren’s independent shut-off is not confirmed by a physical test yet'],
+  ['washer.refused', 'Машина не приняла команду в текущем состоянии: включите её и режим удалённого управления на самой машине', 'The machine refused the command in its current state: switch it on and enable remote control on the machine'],
   ['cfg.unconfirmed', 'не проверено', 'not tested'],
   ['cfg.sirenHint', 'При тревоге в этом режиме включит сирену на заданное время. Выключена, пока вы не включите. Уведомления и журнал работают независимо от неё.', 'On an alarm in this mode the siren sounds for the set time. Off until you switch it on. Notifications and the journal work without it.'],
   ['cfg.seconds', 'Длительность звучания', 'Sounding time'], ['cfg.save', 'Сохранить', 'Save'], ['cfg.saved', 'Сохранено', 'Saved'], ['cfg.sec', '{n} с', '{n} s'],
