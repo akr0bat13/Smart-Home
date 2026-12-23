@@ -180,7 +180,7 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
     if (!closed) throw new AdapterError('upstream_error', 'start not confirmed and valve close not confirmed');
     return 'timeout';
   }
-  hub.lastStartDiag = `${verdict === 'timer_live' ? 'countdown running' : 'controlled by the device timer (countdown not visible)'}; ${fmtSamples(samples)}`;
+  hub.lastStartDiag = `${verdict === 'timer_live' ? 'countdown running' : 'device timer NOT proven (countdown never seen), closing relies on the Smart Home protective stop'}; ${fmtSamples(samples)}`;
   return 'confirmed';
 }
 

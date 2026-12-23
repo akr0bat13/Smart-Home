@@ -73,7 +73,7 @@ const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdow
 const valve = (s: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state: s, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
 let hub: LiveHub;
 let clock = bkk('2026-12-21T07:00:10');
-let failSend = false;
+let failSend = false, noCountdown = false; // noCountdown: a controller that opens but never starts its own countdown (what happened on 23.12 16:00)
 const dry = [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 0, precipitation_probability: 5 }];
 let wx: WeatherNow = { available: true, current: { condition: 'sunny', temperature: 30, humidity: 70, windSpeed: 5, unit: '°C', windUnit: 'km/h' }, hourly: dry, daily: [] };
 const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clock).toISOString() }); // always fresh
@@ -81,7 +81,7 @@ const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clo
 beforeAll(async () => {
   process.env.NODE_ENV = 'production'; process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
   hub = new LiveHub({ states: async () => [valve(dp.switch_1 ? 'open' : 'closed')], callService: async () => undefined } as never, {
-    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { if (failSend) throw new Error('tuya down'); sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
+    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { if (failSend) throw new Error('tuya down'); sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1 && !noCountdown) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
   });
   hub.setEntities([valve('closed')]);
   ctx = await buildApp({ relaxLimits: true, hub });
@@ -251,4 +251,20 @@ it('scheduler: a restart after the cycle limit still closes a valve that is open
   const [row] = await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs where id = $1', [id]);
   expect(row!.detail).toMatch(/защитной остановкой/);
   dp.countdown_left = 0;
+}, 30000);
+
+it('scheduler: when the controller never arms its countdown, Smart Home closes at the planned minute and the run stays a success with the reason', async () => {
+  await reset(); await addSchedule('T');
+  wx = { ...wx, current: { ...wx.current!, condition: 'sunny', precipitation: 0 } };
+  noCountdown = true;
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  await s.tick(); noCountdown = false;
+  const [r0] = await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs');
+  expect(r0!.detail).toMatch(/NOT proven/); // the fake controller shows no countdown
+  clock += 3 * 60_000; dp.switch_1 = true; hub.setEntities([valve('open')]); await hub.pollTuya();
+  await s.tick();
+  expect(dp.switch_1).toBe(false);
+  const [r] = await ctx.db.query<{ result: string; detail: string }>('select result, detail from irrigation_schedule_runs');
+  expect(r!.result).toBe('done');
+  expect(r!.detail).toMatch(/закрыт Smart Home в плановое время/);
 }, 30000);

@@ -87,7 +87,7 @@ export class Scheduler {
   private sampledAt = 0;
   private timer: NodeJS.Timeout | null = null;
   /** Cycle started by a schedule: only such a cycle may be stopped automatically because of rain. */
-  active: { runId: string; homeId: string; until: number; name: string; lastStop?: number } | null = null;
+  active: { runId: string; homeId: string; until: number; name: string; lastStop?: number; byUs?: boolean } | null = null;
   tuyaRetryMs = 5_000;
   notify: ((homeId: string, m: PushMsg) => void) | null = null;
   constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) {}
@@ -147,7 +147,8 @@ export class Scheduler {
         T(`result ${result}${detail ? `: ${detail}` : ''}`);
         await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3, trace = $4 where id = $1', [id, result, detail ?? null, JSON.stringify(trace)]);
         if (result === 'done') {
-          this.active = { runId: id, homeId: home.id, until: now + s.minutes * 60_000 + GUARD_AFTER_MS, name: s.name };
+          const byUs = /NOT proven/.test(detail ?? ''); // the controller's own countdown was never seen: Smart Home closes at the planned minute itself, as the normal way
+          this.active = { runId: id, homeId: home.id, until: now + s.minutes * 60_000 + (byUs ? 0 : GUARD_AFTER_MS), name: s.name, byUs };
           await this.db.query('update irrigation_schedule_runs set active_until = $2 where id = $1', [id, new Date(this.active.until).toISOString()]);
         }
         if (s.once_date) await this.db.query('update irrigation_schedules set enabled = false, updated_at = now() where id = $1', [s.id]);
@@ -209,8 +210,12 @@ export class Scheduler {
       let status = 'failed';
       try { status = await runLiveCommand(this.hub, d, { type: 'irrigation_stop' }); } catch { /* reported below */ }
       const detail = status === 'confirmed' ? 'клапан был открыт после лимита цикла, закрыт защитной остановкой' : `клапан открыт после лимита цикла, закрытие не подтверждено (${status})`;
-      await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [a.runId, 'error', detail]);
-      await this.audit(homeId, a.name, 'error', detail);
+      if (a.byUs && status === 'confirmed') { // the planned end, closed by Smart Home because the controller never armed its countdown: the cycle is a success, with the true reason
+        await this.db.query(`update irrigation_schedule_runs set detail = coalesce(detail, '') || '; закрыт Smart Home в плановое время (таймер контроллера не взведён)' where id = $1`, [a.runId]);
+      } else {
+        await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [a.runId, 'error', detail]);
+        await this.audit(homeId, a.name, 'error', detail);
+      }
     }
     if (open === false || now > a.until + GUARD_KEEP_MS) { this.active = null; await this.db.query('update irrigation_schedule_runs set active_until = null where id = $1', [a.runId]); return; } // an unknown valve state after the limit keeps the guard until it is known
     if (now > a.until) return;
