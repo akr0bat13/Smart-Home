@@ -240,3 +240,15 @@ it('scheduler: a cycle already running (controller schedule or Tuya app) is neve
   expect(row!.detail).toMatch(/защитной остановкой/);
   dp.countdown_left = 0;
 }, 30000);
+
+it('scheduler: a restart after the cycle limit still closes a valve that is open (the guard is restored, and waits for a known state)', async () => {
+  await reset();
+  const id = randomUUID();
+  await ctx.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_name, planned_for, result, minutes, active_until) values ($1,$2,'R',now(),'done',13,$3)`, [id, homeId, new Date(clock - 60_000).toISOString()]);
+  dp.switch_1 = true; dp.countdown_left = 3; hub.setEntities([valve('open')]); await hub.pollTuya(); // limit passed a minute ago, the controller timer did not close it
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // a fresh process, nothing in memory
+  expect(dp.switch_1).toBe(false);
+  const [row] = await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs where id = $1', [id]);
+  expect(row!.detail).toMatch(/защитной остановкой/);
+  dp.countdown_left = 0;
+}, 30000);
