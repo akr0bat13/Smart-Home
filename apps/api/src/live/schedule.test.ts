@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { buildApp } from '../app.js';
 import { LiveHub } from './hub.js';
+import { runLiveCommand } from './commands.js';
 import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn, rainIntensity } from './schedule.js';
 import type { WeatherNow } from './weather.js';
 
@@ -268,3 +269,18 @@ it('scheduler: when the controller never arms its countdown, Smart Home closes a
   expect(r!.result).toBe('done');
   expect(r!.detail).toMatch(/закрыт Smart Home в плановое время/);
 }, 30000);
+
+it('a manual start whose controller countdown is never armed is closed by Smart Home at the planned minute (and survives a restart)', async () => {
+  await reset(); noCountdown = true;
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  const dev = hub.devices().find((x) => x.deviceType === 'irrigation')!;
+  expect(await runLiveCommand(hub, dev, { type: 'irrigation_start', minutes: 2 })).toBe('confirmed'); // a hand start, no schedule involved
+  noCountdown = false;
+  expect(dp.switch_1).toBe(true);
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // before the planned stop: nothing happens
+  expect(dp.switch_1).toBe(true);
+  clock += 2 * 60_000 + 1000; await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // a fresh process after the planned stop
+  expect(dp.switch_1).toBe(false);
+  void s;
+}, 40000);
+

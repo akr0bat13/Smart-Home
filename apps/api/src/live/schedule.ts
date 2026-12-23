@@ -90,7 +90,28 @@ export class Scheduler {
   active: { runId: string; homeId: string; until: number; name: string; lastStop?: number; byUs?: boolean } | null = null;
   tuyaRetryMs = 5_000;
   notify: ((homeId: string, m: PushMsg) => void) | null = null;
-  constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) {}
+  constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) { hub.armGuard = (m) => this.arm(m); }
+
+  /** Remember the planned stop of a cycle the controller will not close itself. */
+  async arm(minutes: number) {
+    const [home] = await this.db.query<{ id: string }>('select id from homes limit 1');
+    if (home) await this.db.query('insert into irrigation_guard (home_id, stop_at) values ($1,$2) on conflict (home_id) do update set stop_at = excluded.stop_at', [home.id, new Date(this.now() + minutes * 60_000).toISOString()]);
+  }
+
+  /** Closes a valve that is still open past the planned stop (manual or scheduled start); retried every 2 min, kept across restarts. */
+  private guardLastTry = 0;
+  private async guardCheck(homeId: string, now: number) {
+    const [g] = await this.db.query<{ stop_at: string }>('select stop_at from irrigation_guard where home_id = $1', [homeId]);
+    if (!g || now < Date.parse(g.stop_at)) return;
+    const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
+    const open = (d?.state as { zones?: { open: boolean | null }[] } | undefined)?.zones?.[0]?.open;
+    if (open === false || now > Date.parse(g.stop_at) + GUARD_KEEP_MS) { await this.db.query('delete from irrigation_guard where home_id = $1', [homeId]); return; }
+    if (open !== true || !d || now - this.guardLastTry < 120_000) return; // unknown state: wait until it is known
+    this.guardLastTry = now;
+    let status = 'failed';
+    try { status = await runLiveCommand(this.hub, d, { type: 'irrigation_stop' }); } catch { /* reported below */ }
+    await this.audit(homeId, 'Smart Home', status === 'confirmed' ? 'done' : 'error', status === 'confirmed' ? 'полив закрыт Smart Home в плановое время (таймер контроллера не взведён)' : `плановое закрытие не подтверждено (${status})`);
+  }
 
   start(everyMs = 30_000) { this.timer = setInterval(() => void this.tick().catch(() => undefined), everyMs); this.timer.unref(); }
   stop() { if (this.timer) clearInterval(this.timer); }
@@ -129,6 +150,7 @@ export class Scheduler {
       let wx: WeatherNow | null = null;
       const getWx = async () => (wx ??= await this.weather(home.id).catch(() => ({ available: false, hourly: [], daily: [] }) as WeatherNow));
       await this.rainWatch(home.id, now);
+      await this.guardCheck(home.id, now);
       if (now - this.sampledAt > 600_000) { this.sampledAt = now; const w = await getWx(); if (w.available) await storeHours(this.db, home.id, [...(w.past ?? []), ...w.hourly], w.current?.condition); } // keeps hourly history for "rain in the last X hours"
       const list = await this.db.query<Schedule>(`select id, name, start_time, minutes, days, to_char(once_date, 'YYYY-MM-DD') as once_date, weather, enabled, enabled_at, created_by from irrigation_schedules where home_id = $1 and enabled`, [home.id]);
       for (const s of list) {

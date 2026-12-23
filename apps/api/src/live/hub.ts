@@ -71,6 +71,8 @@ export class LiveHub extends EventEmitter {
   lastStart: { at: number; userId: string | null } | null = null;
   /** Controller readings of the latest start (0/5/20/60 s) for the journal; no extra storage, no extra polling outside a start. */
   lastStartDiag = '';
+  /** Set by the scheduler: remember when a started cycle must be closed by Smart Home itself (the controller's countdown was not armed). */
+  armGuard: ((minutes: number) => Promise<void>) | null = null;
   startWindowMs = 60_000;
   armedWaitMs = 20_000;
   private tuyaTimer: NodeJS.Timeout | null = null;
