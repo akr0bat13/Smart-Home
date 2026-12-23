@@ -39,6 +39,7 @@ export const securityRows: [string, string, string][] = [
   ['washer.refused', 'Машина не приняла команду в текущем состоянии: включите её и режим удалённого управления на самой машине', 'The machine refused the command in its current state: switch it on and enable remote control on the machine'],
   ['wl.delaySaved', 'На машине сохранена задержка {t}. При запуске приложение сначала сбросит её и дождётся подтверждения', 'The machine has a stored delay of {t}. On start the app resets it first and waits for confirmation'],
   ['wl.noDelay', 'Без задержки: стирка начнётся сразу', 'No delay: the wash starts at once'],
+  ['fridge.above', 'Температура выше заданной. После открытия двери камера остывает несколько часов; если держится дольше, проверьте дверь и уплотнитель', 'Temperature is above the set value. After the door was opened the compartment needs hours to cool; if it persists, check the door and its seal'],
   ['cfg.unconfirmed', 'не проверено', 'not tested'],
   ['cfg.sirenHint', 'При тревоге в этом режиме включит сирену на заданное время. Выключена, пока вы не включите. Уведомления и журнал работают независимо от неё.', 'On an alarm in this mode the siren sounds for the set time. Off until you switch it on. Notifications and the journal work without it.'],
   ['cfg.seconds', 'Длительность звучания', 'Sounding time'], ['cfg.save', 'Сохранить', 'Save'], ['cfg.saved', 'Сохранено', 'Saved'], ['cfg.sec', '{n} с', '{n} s'],

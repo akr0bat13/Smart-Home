@@ -162,6 +162,7 @@ function FridgeBody({ device }: { device: Device }) {
               ? <label className="field"><span className="muted small">{t('app.setLabel')}</span><NumberField label={x.label} value={dr[x.z] ?? String(x.target)} min={x.r[0]} max={x.r[1]} unit="°C" disabled={busy} onChange={(val) => setDr({ ...dr, [x.z]: val })} /></label>
               : <span><span className="muted small">{t('app.setLabel')}</span><strong>{x.target == null ? '—' : `${x.target}°C`}</strong></span>}
           </div>))}
+        {!dead && zones.some((x) => x.now != null && x.target != null && x.now - x.target >= 3) && <p className="note" role="status">{t('fridge.above')}</p>}
       </section>
       <div className="zone"><strong>{t('live.mode')}</strong>
         {modeOn
