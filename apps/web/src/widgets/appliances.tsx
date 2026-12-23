@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Pencil } from 'lucide-react';
 import { type Device, washerRules } from '@smart-home/shared';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type WasherState, stateOf, statusKey } from '../entities/device/model';
@@ -9,6 +9,7 @@ import { useT } from '../shared/i18n';
 import { fmtStamp, hoursMin } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, NumberField, isValidInt } from '../shared/ui';
+import { DeviceMetaEditor } from './security';
 import { FridgeChart } from './FridgeChart';
 import { WasherPanel, dryingLabel } from './WasherPanel';
 import { programLabel } from '../entities/device/washerPrograms';
@@ -223,11 +224,16 @@ export function ApplianceSheet({ device, onClose }: { device: Device; onClose: (
   const room = useRoomName(device);
   const [favs, setFavs] = useFavorites();
   const star = favs.includes(device.id);
+  const { snapshot } = useHome();
+  const [editing, setEditing] = useState(false);
+  const canEdit = snapshot?.appMode === 'live' && !device.isDemo && snapshot.access.permissions.includes('devices.manage');
   return (
     <BottomSheet title={t(device.name)} side onClose={onClose}>
       <div className="appl-sub"><span className="muted">{room}</span><DeviceStatus device={device} />
         <button type="button" className={`icon-btn ${star ? 'is-on' : ''}`} aria-pressed={star} aria-label={t('fav.toggle')} onClick={() => setFavs(star ? favs.filter((x) => x !== device.id) : [...favs, device.id])}>★</button></div>
       {device.deviceType === 'fridge' ? <FridgeBody device={device} /> : <WasherBody device={device} />}
+      {canEdit && <button type="button" className="btn" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden /> {t('sec.edit')}</button>}
+      {editing && <DeviceMetaEditor device={device} onClose={() => setEditing(false)} />}
     </BottomSheet>
   );
 }

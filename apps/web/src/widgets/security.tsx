@@ -76,7 +76,7 @@ export function DeviceMetaEditor({ device, onClose }: { device: Device; onClose:
   const sensor = device.deviceType === 'door_sensor'; // door/window applies to opening sensors only
   const dirty = f.name.trim() !== start.name || f.kind !== start.kind || f.roomId !== start.roomId;
   const save = useMutation({
-    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), ...(sensor && { kind: f.kind }), roomId: f.roomId || null }),
+    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), ...(sensor && { kind: f.kind }), ...(f.roomId !== start.roomId && { roomId: f.roomId }) }), // '' = no room; unchanged = not sent
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['snapshot'] }); onClose(); },
   });
   const close = () => (dirty ? setAsk(true) : onClose()); // Android Back and the close button ask first when something is unsaved

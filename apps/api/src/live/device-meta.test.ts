@@ -90,3 +90,12 @@ it('meta renames a switch channel or siren without a door/window kind and keeps 
   const [out] = m.apply([l1!]);
   expect([out!.name, out!.roomId, out!.state.originalName, 'userKind' in out!.state]).toEqual(['Гостиная', 'living', 'Switch L1', false]);
 });
+
+it('a device can be taken out of its own room: "" means no room, null means back to the default', () => {
+  const m = new DeviceMeta();
+  const fridge = { id: 'ha:fridge', name: 'Fridge', roomId: 'kitchen', state: {}, deviceType: 'fridge' } as never;
+  m.set('ha:fridge', { name: null, kind: null, roomId: '' });
+  expect(m.apply([fridge])[0]!.roomId).toBe('');
+  m.set('ha:fridge', { name: null, kind: null, roomId: null });
+  expect(m.apply([fridge])[0]!.roomId).toBe('kitchen');
+});
