@@ -104,6 +104,8 @@ it('scheduler: starts once at the planned time, never twice, and never late', as
   await s.tick(); await s.tick(); await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // repeated ticks and a "restarted" scheduler
   expect(await results()).toEqual(['done']);
   expect(sent).toEqual([[{ code: 'countdown_1', value: 2 }], [{ code: 'switch_1', value: true }]]); // duration first, then open: one cycle only
+  const trace = (await ctx.db.query<{ trace: string[] }>('select trace from irrigation_schedule_runs'))[0]!.trace;
+  expect(trace.join('\n')).toMatch(/trigger=schedule[\s\S]*valve\(HA entity\)[\s\S]*sending irrigation_start[\s\S]*result done/); // the whole run can be reconstructed
 
   await reset(); await addSchedule('B'); // planned 07:00, backend only back at 07:10: reported as missed, not executed
   clock = bkk('2026-12-21T07:10:00');

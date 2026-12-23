@@ -17,6 +17,7 @@ import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
 import { metrics } from './metrics.js';
 import { registerBackupRoutes } from './backup.js';
+import { registerFridgeHistory } from './live/fridge-history.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import { registerLifeSmartRoutes } from './live/lifesmart-routes.js';
 import { SecurityService } from './security/service.js';
@@ -164,6 +165,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   });
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
+  registerFridgeHistory(app, { db, needUser });
   registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
   // The automatic siren goes through the same checks as a tap: global lock, the owner's switch, a reachable siren. Nothing else may start it.
   const sirenRun = async (homeId: string, on: boolean, seconds?: number) => {

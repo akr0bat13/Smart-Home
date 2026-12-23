@@ -138,8 +138,12 @@ export class Scheduler {
         const claimed = await this.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_id, schedule_name, planned_for, result, minutes, detail) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning id`,
           [id, home.id, s.id, s.name, new Date(planned).toISOString(), late ? 'skipped_unavailable' : 'error', s.minutes, late ? null : 'прервано: перезапуск сервера или сбой до завершения запуска']); // overwritten when the run ends; if it stays, the process died mid-run
         if (!claimed.length || late) continue; // already handled (restart, parallel tick) or missed: never run late
-        const { result, detail } = await this.execute(home.id, s, planned, now, getWx);
-        await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3 where id = $1', [id, result, detail ?? null]);
+        const t0 = this.now(), trace: string[] = [];
+        const T = (m: string) => trace.push(`+${this.now() - t0}ms ${m}`);
+        T(`run ${id} schedule ${s.id} planned ${new Date(planned).toISOString()} started ${new Date(t0).toISOString()} trigger=schedule (late by ${Math.round((now - planned) / 1000)} s)`);
+        const { result, detail } = await this.execute(home.id, s, planned, now, getWx, T);
+        T(`result ${result}${detail ? `: ${detail}` : ''}`);
+        await this.db.query('update irrigation_schedule_runs set result = $2, detail = $3, trace = $4 where id = $1', [id, result, detail ?? null, JSON.stringify(trace)]);
         if (result === 'done') {
           this.active = { runId: id, homeId: home.id, until: now + s.minutes * 60_000 + 5 * 60_000, name: s.name };
           await this.db.query('update irrigation_schedule_runs set active_until = $2 where id = $1', [id, new Date(this.active.until).toISOString()]);
@@ -150,7 +154,7 @@ export class Scheduler {
     } finally { this.busy = false; }
   }
 
-  private async execute(homeId: string, s: Schedule, planned: number, now: number, getWx: () => Promise<WeatherNow>): Promise<{ result: Result; detail?: string }> {
+  private async execute(homeId: string, s: Schedule, planned: number, now: number, getWx: () => Promise<WeatherNow>, T: (m: string) => void = () => undefined): Promise<{ result: Result; detail?: string }> {
     const set = await this.settings(homeId);
     const caps = await enabledCapabilities(this.db, homeId);
     const dev = this.device();
@@ -159,6 +163,8 @@ export class Scheduler {
     const st = (this.hub.devices().find((d) => d.deviceType === 'irrigation') ?? dev)?.state as { zones?: { open: boolean | null }[]; conflict?: boolean } | undefined;
     const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
     const device = d ? { online: d.availability === 'online' && !d.stale, valve: st?.zones?.[0]?.open ?? null, conflict: !!st?.conflict } : null;
+    const ts = this.hub.tuyaStatus as Record<string, unknown> | null;
+    T(`valve(HA entity)=${String(st?.zones?.[0]?.open)} conflict=${!!st?.conflict} online=${device?.online} stale=${d?.stale}; tuya ${ts ? `switch_1=${String(ts.switch_1)} countdown_left=${String(ts.countdown_left)} countdown_1=${String(ts.countdown_1)} water_current=${String(ts.water_current)}` : `none (${this.hub.tuyaError ?? 'no data'})`}`);
     let weather: Ctx['weather'] = null;
     let past: Ctx['past'] = { mm: null, hours: 0 };
     if (s.weather) {
@@ -168,18 +174,22 @@ export class Scheduler {
       if (weather) { await storeHours(this.db, homeId, [...(w.past ?? []), ...w.hourly], w.current?.condition); past = await pastRain(this.db, homeId, now - set.past_hours * 3_600_000, now); }
     }
     const verdict = decide({ s, set, planned, now, ownerAuto: caps.includes('irrigation.auto'), startEnabled: caps.includes('irrigation.start'), locked: globalLock(), creatorMayStart: await this.creatorMayStart(homeId, s.created_by), device, weather, past });
+    T(`weather ${weather ? `fresh, rain ${String(weather.intensity)} mm/h, past ${past.mm ?? '?'} mm/${past.hours} h` : s.weather ? 'unavailable or stale' : 'not checked'}; decision ${verdict.result}${verdict.detail ? ` (${verdict.detail})` : ''}`);
     if (verdict.result !== 'start') return { result: verdict.result, detail: verdict.detail };
     if (!d) return { result: 'skipped_device_offline' };
     try {
       const at = this.now();
       this.hub.lastStart = { at, userId: null };
+      T(`sending irrigation_start ${s.minutes} min (state re-read, countdown_1 written first, then valve)`);
       const status = await runLiveCommand(this.hub, d, { type: 'irrigation_start', minutes: s.minutes });
+      T(`start status ${status}; ${this.hub.lastStartDiag}`);
       if (status === 'confirmed') return { result: 'done', detail: [`${s.minutes} min`, verdict.detail, this.hub.lastStartDiag].filter(Boolean).join('; ') };
       return { result: 'error', detail: this.hub.lastStartDiag || `start ${status}, ${this.now() - at} ms` }; // the readings at 0/5/20/60 s are the evidence
     } catch (e) {
       const m = e instanceof Error ? e.message : 'failed';
+      T(`start refused/failed: ${m.slice(0, 200)}`);
       // someone else (the controller's own schedule, the Tuya app) was faster: not a failure of ours, and never a second cycle on top
-      if (/already running/.test(m)) return { result: 'skipped_busy', detail: `уже выполняется полив, по данным контроллера Tuya (${m.replace(/^.*\((.*)\)$/, '$1')})` };
+      if (/already running/.test(m)) return { result: 'skipped_busy', detail: `внешний запуск, источник неизвестен: уже выполняется полив по данным контроллера Tuya (${m.replace(/^.*\((.*)\)$/, '$1')})` };
       if (/tuya_unavailable/.test(m)) return { result: 'skipped_device_offline', detail: `состояние контроллера не получено, запуск не выполнялся (${m.replace('tuya_unavailable: ', '')})` };
       if (/state_conflict/.test(m)) return { result: 'error', detail: `расхождение источников, запуск не подтверждён (${m.replace('state_conflict: ', '')})` };
       return { result: 'error', detail: (this.hub.lastStartDiag || m).slice(0, 240) };

@@ -22,6 +22,7 @@ import { bangkokDay } from './live/consumption.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
 import { loadLifeSmart } from './live/lifesmart-routes.js';
+import { fridgeRecorder } from './live/fridge-history.js';
 import { Scheduler } from './live/schedule.js';
 import { startRuntimeLog } from './metrics.js';
 import { weatherSource } from './live/weather.js';
@@ -108,6 +109,8 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   const scheduler = new Scheduler(db, hub, weather);
   const push = new PushService(db, opts.pushSender === undefined ? fcmSender() : opts.pushSender);
   scheduler.notify = (homeId, m) => void push.notify(homeId, m);
+  const recordFridge = fridgeRecorder(db, homeId);
+  hub.on('change', (changed: Parameters<typeof recordFridge>[0]) => void recordFridge(changed).catch(() => undefined));
   hub.on('liveEvent', (ev: { key: string; params?: Record<string, string>; at: string }, d: { name: string }) => {
     const m = liveEventPush(ev, d.name);
     if (m) void homeId().then((id) => (id ? push.notify(id, m) : undefined));
