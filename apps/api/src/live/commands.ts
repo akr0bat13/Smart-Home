@@ -165,6 +165,7 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
     throw new AdapterError('upstream_error', hub.lastStartDiag.slice(0, 200));
   };
   try {
+    await hub.armGuard?.(minutes); // planned stop counted from the moment the valve is opened (the 20 s proof wait is not added), for manual starts too: the controller does not close this valve itself
     await hub.tuyaCommand([{ code: 'switch_1', value: true }], (x) => {
       const s = take(x); all.push(s);
       if (marks.length && s.sec >= marks[0]!) { samples.push(s); marks.shift(); }
@@ -180,7 +181,6 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
     if (!closed) throw new AdapterError('upstream_error', 'start not confirmed and valve close not confirmed');
     return 'timeout';
   }
-  if (verdict !== 'timer_live') await hub.armGuard?.(minutes); // manual starts too: the controller will not close this valve
   hub.lastStartDiag = `${verdict === 'timer_live' ? 'countdown running' : 'device timer NOT proven (countdown never seen), closing relies on the Smart Home protective stop'}; ${fmtSamples(samples)}`;
   return 'confirmed';
 }

@@ -95,7 +95,10 @@ export class Scheduler {
   /** Remember the planned stop of a cycle the controller will not close itself. */
   async arm(minutes: number) {
     const [home] = await this.db.query<{ id: string }>('select id from homes limit 1');
-    if (home) await this.db.query('insert into irrigation_guard (home_id, stop_at) values ($1,$2) on conflict (home_id) do update set stop_at = excluded.stop_at', [home.id, new Date(this.now() + minutes * 60_000).toISOString()]);
+    if (!home) return;
+    await this.db.query('insert into irrigation_guard (home_id, stop_at) values ($1,$2) on conflict (home_id) do update set stop_at = excluded.stop_at', [home.id, new Date(this.now() + minutes * 60_000).toISOString()]);
+    const t = setTimeout(() => void this.tick().catch(() => undefined), minutes * 60_000 + 1500); // on the minute, not up to 30 s late
+    t.unref();
   }
 
   /** Closes a valve that is still open past the planned stop (manual or scheduled start); retried every 2 min, kept across restarts. */
