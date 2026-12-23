@@ -102,7 +102,7 @@ export function Rooms() {
 
       <section className={`rooms-content ${sel ? 'has-sel' : ''}`} aria-label={roomName(sel ?? ALL)}>
         <Link to="/rooms" className="back rooms-back"><ChevronLeft size={18} />{t('nav.rooms')}</Link>
-        <h1>{roomName(sel ?? ALL)}{canRename && sel && sel !== NONE && sel !== ALL && <button type="button" className="icon-btn" aria-label={t('rooms.rename')} onClick={() => setRn(roomName(sel))}><Pencil size={16} aria-hidden /></button>}</h1>
+        <h1>{roomName(sel ?? ALL)}{canRename && sel && sel !== NONE && sel !== ALL && <button type="button" className="icon-btn" aria-label={t('rooms.renameTitle')} onClick={() => setRn(roomName(sel))}><Pencil size={16} aria-hidden /></button>}</h1>
         {rn !== null && sel && <RenameRoom id={sel} start={rn} onClose={() => setRn(null)} />}
         {(() => {
           const devs = inRoom(sel ?? ALL);
@@ -164,7 +164,7 @@ function RenameRoom({ id, start, onClose }: { id: string; start: string; onClose
     catch (e) { setErr(t(e instanceof ApiError && e.status === 409 ? 'rooms.dup' : 'sec.saveFail')); }
   };
   return (
-    <BottomSheet title={t('rooms.rename')} side onClose={onClose}>
+    <BottomSheet title={t('rooms.renameTitle')} side onClose={onClose}>
       <label className="field"><span>{t('sec.name')}</span><input value={v} maxLength={40} onChange={(e) => setV(e.target.value)} /></label>
       {err && <p className="intg-error" role="status">{err}</p>}
       <div className="sheet-actions">
