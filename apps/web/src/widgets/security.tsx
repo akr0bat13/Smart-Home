@@ -2,13 +2,14 @@ import { Fragment } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../shared/api/client';
 import { useState } from 'react';
-import { AppWindow, BellRing, ChevronRight, DoorClosed, DoorOpen, Magnet, PanelTopOpen, Pencil, Video, VideoOff } from 'lucide-react';
+import { BellRing, ChevronRight, Pencil, Video, VideoOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useHome } from '../shared/api/home';
 import { useSecurity } from '../entities/security/useSecurity';
 import { useT } from '../shared/i18n';
 import { fmtStamp } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
+import { sensorIcon } from '../entities/device/DeviceIcon';
 import { type SensorKind, kindOf, openKey, originalNameOf } from '../entities/device/sensorKind';
 import { BottomSheet, Segmented } from '../shared/ui';
 
@@ -47,7 +48,7 @@ export function DoorText({ device }: { device: Device }) {
 export function DoorSensorCard({ device, onOpen }: { device: Device; onOpen: () => void }) {
   const { t } = useT();
   const s = doorOf(device); const room = useRoom(device);
-  const kind = kindOf(device); const Icon = kind === 'window' ? (s === 'open' ? PanelTopOpen : AppWindow) : kind === 'unassigned' ? Magnet : s === 'open' ? DoorOpen : DoorClosed;
+  const Icon = sensorIcon(device);
   return (
     <button type="button" className={`card sensor door-${s}`} onClick={onOpen} aria-label={`${t(device.name)}: ${t('rooms.more')}`}>
       <span className="sensor-icon"><Icon size={30} aria-hidden /></span>

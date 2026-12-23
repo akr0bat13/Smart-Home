@@ -88,7 +88,7 @@ export function Rooms() {
           <h2 className="muted">{t('rooms.devicesFound')}</h2>
           {found.length === 0 ? <EmptyState text={t('rooms.nothing')} /> : found.map((d) => (
             <button key={d.id} type="button" className="room-row" onClick={() => setOpen(d.id)}>
-              <span className="device-icon"><DeviceIcon type={d.deviceType} /></span>
+              <span className="device-icon"><DeviceIcon type={d.deviceType} device={d} /></span>
               <span className="device-main"><span className="device-name">{t(d.name)}</span><span className="device-line">{roomName(s.rooms.some((r) => r.id === d.roomId) ? d.roomId : NONE)}</span></span>
               <ChevronRight size={18} aria-hidden />
             </button>

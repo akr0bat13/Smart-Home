@@ -63,7 +63,7 @@ function Tile({ d }: { d: Device }) {
     return (
       <div className={`tile-fav ${light.on ? 'is-on' : ''}`}>
         <button type="button" className="tile-main" disabled={light.busy} aria-pressed={Boolean(light.on)} onClick={() => void light.toggle()}>
-          <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} /></span>
+          <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} device={d} /></span>
           <strong>{t(d.name)}</strong>
           <span className="tile-val">{light.busy ? t('light.working') : t(light.on ? 'state.on' : 'state.off')}</span>
         </button>
@@ -72,7 +72,7 @@ function Tile({ d }: { d: Device }) {
     );
   return (
     <Link to={linkOf(d)} className={`tile-fav ${!isConnected(d) || d.stale ? 'is-off' : isActive(d) || (d.deviceType === 'irrigation' && lineOf(d, t, lang) === t('home.valveOpen')) ? 'is-on' : ''}`}>
-      <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} /></span>
+      <span className="tile-icon"><DeviceIcon type={d.deviceType} size={30} device={d} /></span>
       {b !== null && <span className="tile-batt">{b}%</span>}
       <strong>{t(d.name)}</strong>
       <span className="tile-val">{lineOf(d, t, lang)}</span>
@@ -164,7 +164,7 @@ export function Home() {
           <span className="eyebrow">{t('home.now')}</span>
           {now.map((d) => (
             <Link key={d.id} to={linkOf(d)} className="now-row">
-              <DeviceIcon type={d.deviceType} size={34} /><strong>{t(d.name)}</strong><span className="now-val">{nowLine(d)}</span>
+              <DeviceIcon type={d.deviceType} size={34} device={d} /><strong>{t(d.name)}</strong><span className="now-val">{nowLine(d)}</span>
             </Link>))}
         </section>
       )}
