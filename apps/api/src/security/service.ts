@@ -1,4 +1,6 @@
 import type { Device } from '@smart-home/shared';
+import type { PushMsg } from '../push/rules.js';
+import { securityPush } from '../push/events.js';
 import type { Db } from '../db/index.js';
 import { autoSirenUnlocked, cfgOf, sirenAllowed, sirenConfirmedS, configSchema, controlled, problemsOf, stateOf, triggers, unavailableOf, type Problem, type SecConfig, type SecMode } from './rules.js';
 
@@ -18,7 +20,7 @@ export class SecurityService {
   private entry = new Map<string, { until: number; timer: NodeJS.Timeout }>();
   private wasOnline: boolean | null = null;
   private timer: NodeJS.Timeout | null = null;
-  constructor(private db: Db, private o: { devices: () => Device[]; agentOnline: () => boolean; now?: () => number; sirenOn?: (seconds: number) => Promise<SirenResult>; sirenOff?: () => Promise<unknown> }) {}
+  constructor(private db: Db, private o: { devices: () => Device[]; agentOnline: () => boolean; now?: () => number; notify?: (homeId: string, m: PushMsg) => void; sirenOn?: (seconds: number) => Promise<SirenResult>; sirenOff?: () => Promise<unknown> }) {}
   private now = () => (this.o.now ?? Date.now)();
   private nameOf = (id: string, fallback: string) => this.o.devices().find((x) => x.id === id)?.name ?? fallback; // the name the household sees, renames included
   private kindOfName = (name: string | null) => { const d = this.o.devices().find((x) => x.name === name); return d ? this.kindOf(d.id) : 'unassigned'; };
@@ -34,8 +36,9 @@ export class SecurityService {
     const mode = e.mode ?? r.mode;
     const details = { ...(e.details ?? {}), ...(e.deviceKey ? { sensorKind: this.kindOf(e.deviceKey) } : {}) };
     const silent = e.silent ?? (mode !== 'home' && cfgOf(r.config, mode).notify === false && ['alarm', 'entry_delay', 'additional_open', 'reconnect_open'].includes(e.kind));
-    await this.db.query(`insert into security_events (home_id, kind, device_key, device_name, mode, reason, actor, siren, silent, dedupe_key, details) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict do nothing`,
+    const ins = await this.db.query<{ id: number }>(`insert into security_events (home_id, kind, device_key, device_name, mode, reason, actor, siren, silent, dedupe_key, details) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict do nothing returning id`,
       [homeId, e.kind, e.deviceKey ?? null, e.deviceName ?? null, mode, e.reason ?? null, e.actor ?? null, e.siren ?? null, silent, e.dedupe ?? null, JSON.stringify(details)]);
+    if (ins.length && !silent && this.o.notify) { const m = securityPush({ id: ins[0]!.id, kind: e.kind, deviceName: e.deviceName, mode, reason: e.reason, siren: e.siren, sensorKind: (details as { sensorKind?: string }).sensorKind, dedupe: e.dedupe }); if (m) this.o.notify(homeId, m); }
   }
 
   async view(homeId: string, userId: string) {

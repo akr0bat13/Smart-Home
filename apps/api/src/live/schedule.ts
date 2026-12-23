@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type { PushMsg } from '../push/rules.js';
+import { automationPush } from '../push/events.js';
 import { type Device, type Role, effectivePermissions } from '@smart-home/shared';
 import type { Db } from '../db/index.js';
 import { type Hour, type WeatherNow, pastRain, storeHours } from './weather.js';
@@ -85,6 +87,7 @@ export class Scheduler {
   /** Cycle started by a schedule: only such a cycle may be stopped automatically because of rain. */
   active: { runId: string; homeId: string; until: number; name: string } | null = null;
   tuyaRetryMs = 5_000;
+  notify: ((homeId: string, m: PushMsg) => void) | null = null;
   constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) {}
 
   start(everyMs = 30_000) { this.timer = setInterval(() => void this.tick().catch(() => undefined), everyMs); this.timer.unref(); }
@@ -215,6 +218,7 @@ export class Scheduler {
   }
 
   private audit(homeId: string, name: string, result: string, detail?: string) {
+    this.notify?.(homeId, automationPush(name, result, detail, this.now()));
     return this.db.query(`insert into audit_log (home_id, user_name, action, target, result, mode, meta) values ($1,'Smart Home','irrigation.auto',$2,$3,'live',$4)`,
       [homeId, name, result === 'done' ? 'ok' : result.startsWith('skipped') ? 'denied' : 'error', JSON.stringify({ result, detail: detail ?? null })]);
   }

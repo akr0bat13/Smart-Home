@@ -46,7 +46,13 @@ export interface SecStatus {
   config: { away: SecModeCfg; night: SecModeCfg }; sensors: { id: string; name: string }[];
 }
 export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: 'door' | 'window' | 'unassigned' | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
+export type PushCategory = 'security_alarm' | 'siren' | 'automation_error' | 'automation_missed' | 'automation_ok' | 'washer_done' | 'fridge' | 'connection';
+export type PushPrefs = { categories: Record<PushCategory, boolean>; hideOnLock: boolean; serverReady: boolean };
 export const api = {
+  pushPrefs: () => request<PushPrefs>('/me/push'),
+  setPushPrefs: (p: { categories: Partial<Record<PushCategory, boolean>>; hideOnLock: boolean }) => request<PushPrefs>('/me/push', 'PUT', p),
+  pushRegister: (token: string) => request<{ ok: true }>('/me/push/register', 'POST', { token, platform: 'android' }),
+  pushUnregister: (token: string) => request<{ ok: true }>('/me/push/unregister', 'POST', { token }),
   security: () => request<SecStatus>('/live/security'),
   securityMode: (mode: SecMode, o: { force?: boolean; exclude?: string[] } = {}) => request<SecStatus>('/live/security/mode', 'POST', { mode, ...(o.force ? { force: true } : {}), ...(o.exclude?.length ? { exclude: o.exclude } : {}) }),
   securityConfig: (config: SecStatus['config']) => request<SecStatus>('/live/security/config', 'PUT', config),

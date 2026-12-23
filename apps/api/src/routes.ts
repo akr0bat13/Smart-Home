@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PushService } from './push/service.js';
+import { registerPushRoutes } from './push/routes.js';
 import { z } from 'zod';
 import {
   userSettingsSchema, acceptInviteSchema, appModeSchema, canControlDevice, canSeeDevice, can, commandSchema, deviceRoomSchema, effectivePermissions, enabledSchema,
@@ -37,8 +39,9 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler }) {
-  const { db, sandboxes, auth, members, vault, hub } = deps;
+export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler; push: PushService }) {
+  const { db, sandboxes, auth, members, vault, hub, push } = deps;
+  registerPushRoutes(app, push);
 
   // Every API route needs a session. Public: health check and /api/auth/* (login, invitation, password reset).
   app.addHook('onRequest', async (req) => {
@@ -172,7 +175,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     try { return (await runLiveCommand(hub, device, { type: 'siren_power', on, ...(seconds ? { seconds } : {}) })) === 'confirmed' ? 'on' as const : 'failed' as const; } catch { return 'failed' as const; }
   };
   const homeOf = async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? '';
-  const security = new SecurityService(db, { devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online(),
+  const security = new SecurityService(db, { notify: (homeId, m) => void push.notify(homeId, m), devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online(),
     sirenOn: async (s) => sirenRun(await homeOf(), true, s), sirenOff: async () => sirenRun(await homeOf(), false) });
   security.start(async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? null);
   app.addHook('onClose', async () => security.stop());

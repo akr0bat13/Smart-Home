@@ -278,7 +278,7 @@ export class LiveHub extends EventEmitter {
         const before = this.prev.get(d.id); // first sight of a device is not an event
         const valve = (x?: Device) => (x?.state as { valveState?: unknown } | undefined)?.valveState;
         if (d.deviceType === 'irrigation' && before && valve(before) !== valve(d)) this.poke(); // valve moved: read timer and flow now
-        if (before) for (const ev of diffEvents(before, d)) this.events.unshift({ ...ev, id: `ev${++this.seq}`, at: new Date(this.now()).toISOString(), read: false });
+        if (before) for (const ev of diffEvents(before, d)) { const full = { ...ev, id: `ev${++this.seq}`, at: new Date(this.now()).toISOString(), read: false }; this.events.unshift(full); this.emit('liveEvent', full, d); }
         this.events.length = Math.min(this.events.length, 50);
         this.prev.set(d.id, d);
       }
