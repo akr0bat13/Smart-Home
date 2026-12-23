@@ -49,6 +49,7 @@ export interface SecEvent { id: number; at: string; kind: string; deviceKey: str
 export type PushCategory = 'security_alarm' | 'siren' | 'automation_error' | 'automation_missed' | 'automation_ok' | 'washer_done' | 'fridge' | 'connection';
 export type PushPrefs = { categories: Record<PushCategory, boolean>; hideOnLock: boolean; serverReady: boolean };
 export const api = {
+  renameRoom2: (id: string, name: string | null) => request<{ ok: true }>(`/live/rooms/${encodeURIComponent(id)}`, 'PATCH', { name }),
   fridgeHistory: () => request<{ points: { at: string; fridge: number | null; freezer: number | null }[] }>('/live/fridge/history'),
   pushPrefs: () => request<PushPrefs>('/me/push'),
   setPushPrefs: (p: { categories: Partial<Record<PushCategory, boolean>>; hideOnLock: boolean }) => request<PushPrefs>('/me/push', 'PUT', p),

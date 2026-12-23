@@ -17,6 +17,7 @@ import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
 import { metrics } from './metrics.js';
 import { registerBackupRoutes } from './backup.js';
+import { registerRoomNameRoutes, named, roomNames } from './live/room-names.js';
 import { registerFridgeHistory } from './live/fridge-history.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import { registerLifeSmartRoutes } from './live/lifesmart-routes.js';
@@ -78,9 +79,10 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     await hub.refresh();
     const devices = hub.devices();
     const used = new Set(devices.map((d) => d.roomId));
-    const roomOptions = can(who(req), 'devices.manage') ? full.rooms.map((r) => ({ id: r.id, name: r.name })) : undefined;
+    const rooms = named(full.rooms, await roomNames(db, req.principal!.homeId));
+    const roomOptions = can(who(req), 'devices.manage') ? rooms.map((r) => ({ id: r.id, name: r.name })) : undefined;
     return filterSnapshot({
-      ...full, roomOptions, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
+      ...full, roomOptions, appMode: 'live', liveAvailable: true, devices, rooms: rooms.filter((r) => used.has(r.id)),
       energy: null, weather: null, security: null, automations: [],
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
@@ -166,6 +168,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
   registerFridgeHistory(app, { db, needUser });
+  registerRoomNameRoutes(app, { db, rooms: (req) => S(req).snapshot().rooms, notify: () => hub.pushAll(), needUser });
   registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
   // The automatic siren goes through the same checks as a tap: global lock, the owner's switch, a reachable siren. Nothing else may start it.
   const sirenRun = async (homeId: string, on: boolean, seconds?: number) => {
