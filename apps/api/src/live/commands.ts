@@ -145,8 +145,10 @@ async function startIrrigation(hub: LiveHub, device: Device, minutes: number, co
   await hub.pollTuya();
   const t = hub.tuyaStatus;
   const valve = (device.state as { valveState?: string | null }).valveState;
-  if (!t || valve !== 'closed') throw new AdapterError('invalid_state', 'valve state is unknown or not closed');
-  if (t.switch_1 !== false || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', 'irrigation is already running');
+  // Three different things, named apart (an unknown state is never reported as "the valve is open"):
+  if (!t) throw new AdapterError('upstream_error', `tuya_unavailable: ${hub.tuyaError ?? 'no data'}`.slice(0, 160));
+  if (t.switch_1 === true || Number(t.countdown_left) > 0) throw new AdapterError('invalid_state', `irrigation is already running (controller: switch ${String(t.switch_1)}, countdown_left ${String(t.countdown_left)})`);
+  if (t.switch_1 !== false || valve !== 'closed') throw new AdapterError('invalid_state', `state_conflict: controller switch ${String(t.switch_1)}, gateway valve ${String(valve)}`);
   if (t.child_lock === true) throw new AdapterError('invalid_state', 'child lock is on');
   const stop = () => hub.tuyaCommand([{ code: 'switch_1', value: false }], (x) => x.switch_1 === false, confirmMs).catch(() => false);
   if (!(await hub.tuyaCommand([{ code: 'countdown_1', value: minutes }], (x) => x.countdown_1 === minutes, confirmMs))) throw new AdapterError('upstream_error', 'duration was not confirmed, valve not opened');

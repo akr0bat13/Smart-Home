@@ -99,6 +99,21 @@ it('irrigation start: writes duration then opens, confirmed only with the device
   r.hub.stop();
 }, 15000);
 
+it('irrigation start: an unknown state is never reported as "valve open": unavailable controller, source conflict and a real running cycle are told apart', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  const ok = r.hub['opts'].tuya!.status;
+  r.hub['opts'].tuya!.status = async () => { throw new Error('sign invalid'); };
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/tuya_unavailable: sign invalid/);
+  r.hub['opts'].tuya!.status = ok;
+  r.hub.setEntities([{ entity_id: 'valve.x_sprinkler_controller_valve', state: 'open', attributes: {}, last_updated: '2026-12-20T07:00:00Z' }]); // gateway says open, controller says closed
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/state_conflict: controller switch false, gateway valve/);
+  r.dp.switch_1 = true; r.dp.countdown_left = 5; // really running
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/already running \(controller: switch true, countdown_left 5\)/);
+  expect(r.sent).toEqual([]); // nothing was written in any of the three cases
+  r.hub.stop();
+}, 20000);
+
 it('irrigation start: valve open on both paths but no countdown shown -> stays open under the armed device timer (not an error)', async () => {
   const r = irrigationRig(false);
   r.hub.armedWaitMs = 1500;

@@ -84,6 +84,7 @@ export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
   /** Cycle started by a schedule: only such a cycle may be stopped automatically because of rain. */
   active: { runId: string; homeId: string; until: number; name: string } | null = null;
+  tuyaRetryMs = 5_000;
   constructor(private db: Db, private hub: LiveHub, private weather: (homeId: string, maxAgeMs?: number) => Promise<WeatherNow>, private now = () => Date.now()) {}
 
   start(everyMs = 30_000) { this.timer = setInterval(() => void this.tick().catch(() => undefined), everyMs); this.timer.unref(); }
@@ -151,6 +152,7 @@ export class Scheduler {
     const caps = await enabledCapabilities(this.db, homeId);
     const dev = this.device();
     await this.hub.refresh().catch(() => undefined);
+    for (let i = 0; i < 2 && !this.hub.tuyaStatus; i++) { await new Promise((r) => setTimeout(r, this.tuyaRetryMs)); await this.hub.pollTuya(); } // a short Tuya glitch must not cost the cycle
     const st = (this.hub.devices().find((d) => d.deviceType === 'irrigation') ?? dev)?.state as { zones?: { open: boolean | null }[]; conflict?: boolean } | undefined;
     const d = this.hub.devices().find((x) => x.deviceType === 'irrigation');
     const device = d ? { online: d.availability === 'online' && !d.stale, valve: st?.zones?.[0]?.open ?? null, conflict: !!st?.conflict } : null;
@@ -174,7 +176,9 @@ export class Scheduler {
     } catch (e) {
       const m = e instanceof Error ? e.message : 'failed';
       // someone else (the controller's own schedule, the Tuya app) was faster: not a failure of ours, and never a second cycle on top
-      if (/already running|not closed/.test(m)) return { result: 'skipped_busy', detail: 'уже выполняется полив (возможно встроенное расписание контроллера)' };
+      if (/already running/.test(m)) return { result: 'skipped_busy', detail: `уже выполняется полив, по данным контроллера Tuya (${m.replace(/^.*\((.*)\)$/, '$1')})` };
+      if (/tuya_unavailable/.test(m)) return { result: 'skipped_device_offline', detail: `состояние контроллера не получено, запуск не выполнялся (${m.replace('tuya_unavailable: ', '')})` };
+      if (/state_conflict/.test(m)) return { result: 'error', detail: `расхождение источников, запуск не подтверждён (${m.replace('state_conflict: ', '')})` };
       return { result: 'error', detail: (this.hub.lastStartDiag || m).slice(0, 240) };
     }
   }
