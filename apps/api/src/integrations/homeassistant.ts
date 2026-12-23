@@ -132,6 +132,17 @@ export const washerEntities = (all: HaEntity[]) => ({
 });
 const opts = (e?: HaEntity) => (Array.isArray(e?.attributes.options) ? (e!.attributes.options as string[]) : null);
 
+/**
+ * The machine reports its remaining time only now and then; the cloud keeps the last value (seen: "1 min" for 25 h). So it is a fact only while a cycle runs
+ * and the value changed recently; otherwise the card shows no time instead of a frozen number.
+ */
+const STALE_REMAINING_MS = 10 * 60_000;
+export const remainingOf = (e: HaEntity | undefined, phase: string, now = Date.now()): number | null => {
+  const n = num(e);
+  if (n == null || phase === 'idle' || phase === 'done' || phase === 'unknown') return null;
+  return phase === 'running' && now - Date.parse(e!.last_changed ?? e!.last_updated) > STALE_REMAINING_MS ? null : n;
+};
+
 /** Mijia Front Load Washer Dryer 10.5 kg (f35th). */
 export function mapWasher(all: HaEntity[]): Device | null {
   const st = pick(all, 'f35th', 'p_2_2');
@@ -141,7 +152,7 @@ export function mapWasher(all: HaEntity[]): Device | null {
   const w = washerEntities(all);
   return xiaomiBase('washer', 'Mijia Front Load Washer Dryer 10.5kg', 'laundry', 'WD105MJA10TH', 'washer', !OFFLINE.has(st.state), run?.last_changed ?? run?.last_updated ?? st.last_updated, {
     statusRaw: raw, status: (raw && PHASE[raw]) || 'unknown', runStatus: txt(run), door: txt(pick(all, 'f35th', 'p_2_9')), fault: txt(pick(all, 'f35th', 'p_2_4')),
-    remainingMin: num(pick(all, 'f35th', 'p_2_10')), program: txt(pick(all, 'f35th', 'p_2_3')), temperature: txt(pick(all, 'f35th', 'p_2_5')),
+    remainingMin: remainingOf(pick(all, 'f35th', 'p_2_10'), (raw && PHASE[raw]) || 'unknown'), program: txt(pick(all, 'f35th', 'p_2_3')), temperature: txt(pick(all, 'f35th', 'p_2_5')),
     spin: txt(pick(all, 'f35th', 'p_2_7')), dryLevel: txt(pick(all, 'f35th', 'p_2_26')), washedTimes: num(pick(all, 'f35th', 'p_2_13')),
     energyKwh: num(pick(all, 'f35th', 'p_2_36')), water: num(pick(all, 'f35th', 'p_2_35')),
     // what the gateway really exposes for writing (the UI shows only these)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AdapterError } from '../adapters/types.js';
-import { HaClient, HomeAssistantAdapter, mapFridge, mapIrrigation, mapTclClimate, mapWasher } from './homeassistant.js';
+import { HaClient, HomeAssistantAdapter, mapFridge, mapIrrigation, mapTclClimate, mapWasher, remainingOf } from './homeassistant.js';
 
 const states = [
   { entity_id: 'climate.bedroom', state: 'cool', last_updated: '2026-12-20T00:00:00Z', attributes: { friendly_name: 'AC', temperature: 24, current_temperature: 27.5, fan_mode: 'auto' } },
@@ -42,8 +42,16 @@ describe('Xiaomi mapping (ids from the real device list)', () => {
   ];
   it('maps fridge and washer, never invents values', () => {
     expect(mapFridge(all)?.state).toMatchObject({ fridgeTemp: 14, freezerTemp: -13, doorStatusRaw: '0', fridgeTarget: 5 });
-    expect(mapWasher(all)?.state).toMatchObject({ statusRaw: 'Off', status: 'idle', remainingMin: 0, runStatus: 'Not Run', energyKwh: null });
+    expect(mapWasher(all)?.state).toMatchObject({ statusRaw: 'Off', status: 'idle', remainingMin: null, runStatus: 'Not Run', energyKwh: null });
     expect(mapFridge([])).toBeNull();
+  });
+  it('washer remaining time: only while running and recently changed, never a frozen value', () => {
+    const rem = (changed: string) => ({ ...e('sensor.mibx5_sg_2_f35th_left_time_p_2_10', '1'), last_changed: changed });
+    const now = Date.parse('2026-12-23T04:55:00Z');
+    expect(remainingOf(rem('2026-12-22T03:11:00Z'), 'running', now)).toBeNull(); // frozen for 25 h
+    expect(remainingOf(rem('2026-12-22T03:11:00Z'), 'idle', now)).toBeNull();    // not running: no time at all
+    expect(remainingOf(rem('2026-12-23T04:52:00Z'), 'running', now)).toBe(1);
+    expect(remainingOf(undefined, 'running', now)).toBeNull();
   });
 });
 
