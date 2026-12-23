@@ -49,6 +49,7 @@ export const securityRows: [string, string, string][] = [
   ['push.cat.connection', 'Проблемы подключения', 'Connection problems'], ['push.cat.automation_ok', 'Успешные автоматизации', 'Successful automations'],
   ['push.hide', 'Скрывать подробности на экране блокировки', 'Hide details on the lock screen'], ['push.hideHint', 'На экране блокировки только «Событие безопасности»; подробности видны после открытия приложения.', 'The lock screen shows only “Security event”; details are visible after opening the app.'],
   ['fridge.hist', 'Температура за 24 часа', 'Temperature, last 24 h'], ['fridge.histEmpty', 'История накапливается: пока недостаточно данных.', 'History is being collected: not enough data yet.'],
+  ['auto.trace', 'Диагностика запуска', 'Run diagnostics'],
   ['cfg.unconfirmed', 'не проверено', 'not tested'],
   ['cfg.sirenHint', 'При тревоге в этом режиме включит сирену на заданное время. Выключена, пока вы не включите. Уведомления и журнал работают независимо от неё.', 'On an alarm in this mode the siren sounds for the set time. Off until you switch it on. Notifications and the journal work without it.'],
   ['cfg.seconds', 'Длительность звучания', 'Sounding time'], ['cfg.save', 'Сохранить', 'Save'], ['cfg.saved', 'Сохранено', 'Saved'], ['cfg.sec', '{n} с', '{n} s'],

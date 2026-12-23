@@ -130,7 +130,7 @@ export interface SchedulesData {
   settings: AutoSettings; maxMinutes: number; timezone: string;
 }
 
-export interface AutoRun { schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null }
+export interface AutoRun { trace?: string[] | null; schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null }
 export interface AutomationsData {
   automations: { id: string; kind: string; category: string; name: string; device: string; enabled: boolean; source: string;
     trigger: { type: 'time'; days: number[]; time: string } | { type: 'once'; date: string; time: string };

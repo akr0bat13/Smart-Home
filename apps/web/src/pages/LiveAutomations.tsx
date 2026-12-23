@@ -229,6 +229,7 @@ function RunList({ runs, lang, named }: { runs: Run[]; lang: 'ru' | 'en'; named?
             {named && r.schedule_id ? <Link to={ruleLink(r.schedule_id)} className="device-name">{r.schedule_name}</Link> : named ? <strong>{r.schedule_name}</strong> : null}
             <p className="muted">{stamp(r.planned_for)}</p>
             {r.detail && <p className="muted small">{r.detail.startsWith('start timeout') ? `${t('sched.detail.timeout')} (${r.detail})` : r.detail}</p>}
+            {r.trace && r.trace.length > 0 && <details className="about"><summary>{t('auto.trace')}</summary><pre className="muted small" style={{ whiteSpace: 'pre-wrap' }}>{r.trace.join('\n')}</pre></details>}
             {r.cycle_started && <p className="muted small">{t('auto.cycle')}: {r.cycle_sec != null ? `${Math.round(r.cycle_sec / 60)} ${t('unit.min')}` : '?'}{r.cycle_liters != null ? ` · ${r.cycle_liters.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB', { maximumFractionDigits: 1 })} ${t('unit.l')}` : ''}</p>}
           </div>
           <Pill tone={k === 'done' ? 'good' : k === 'error' ? 'warn' : 'neutral'}>{t(resultKey(r))}</Pill>
