@@ -10,6 +10,7 @@ import { fmtStamp, hoursMin } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
 import { BottomSheet, NumberField, isValidInt } from '../shared/ui';
 import { WasherPanel, dryingLabel } from './WasherPanel';
+import { programLabel } from '../entities/device/washerPrograms';
 
 type Live = Record<string, unknown>;
 const num = (v: unknown) => (typeof v === 'number' ? v : null);
@@ -199,7 +200,7 @@ function WasherBody({ device }: { device: Device }) {
         <dt>{t('live.washerStatus')}</dt><dd>{w.phase === 'done' ? t('app.washDone') : t(`wl.phase.${w.phase}`)}</dd>
         {active(w.phase) && w.stage && <><dt>{t('live.stage')}</dt><dd>{t(w.stage)}</dd></>}
         {active(w.phase) && w.left != null && <><dt>{t('live.washerLeft')}</dt><dd>{hoursMin(w.left, lang)}</dd></>}
-        {!device.isDemo && <><dt>{t('live.program')}</dt><dd>{val(s.program)}</dd>
+        {!device.isDemo && <><dt>{t('live.program')}</dt><dd>{val(programLabel(s.program == null ? null : String(s.program)))}</dd>
           <dt>{t('live.temp')}</dt><dd>{val(s.temperature, ' °C')}</dd>
           <dt>{t('live.spin')}</dt><dd>{val(s.spin, ` ${t('live.rpm')}`)}</dd>
           {s.dryLevel != null && <><dt>{t('washer.drying')}</dt><dd>{val(dryingLabel(t, String(s.dryLevel)))}</dd></>}
@@ -207,7 +208,7 @@ function WasherBody({ device }: { device: Device }) {
         <dt>{t('live.fault')}</dt><dd>{faultText(t, w.fault)}</dd>
       </dl>
       {!device.isDemo && <WasherPanel bare d={device} enabled={enabled} allowed={allowed} updated={at} note={note}
-        send={async (d, cmd) => { setNote(t('live.pending')); const err = await send(d, cmd); setNote(err ?? t('live.confirmed')); }} />}
+        send={async (d, cmd) => { setNote(t('live.pending')); const err = await send(d, cmd); setNote(err ?? t('live.confirmed')); return err; }} />}
       <p className="muted small">{t('live.updated')}: {at} · {[device.manufacturer, device.model].filter(Boolean).join(' ')}</p>
     </div>
   );
