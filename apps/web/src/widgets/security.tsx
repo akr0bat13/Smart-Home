@@ -152,19 +152,21 @@ export function SirenCard({ device }: { device: Device }) {
     finally { setBusy(false); setAsk(false); void qc.invalidateQueries({ queryKey: ['snapshot'] }); }
   };
   const active = ok && Boolean(device.state.active);
+  const canStop = snapshot?.appMode === 'live' && snapshot.access.permissions.includes('siren.control'); // an OFF is always offered, even when the state is unknown
+  const stopBtn = <button type="button" className="btn btn-lg" disabled={busy} onClick={() => void run(false)}>{t('siren.stop')}</button>;
   return (
     <div className="card sensor"><span className="sensor-icon"><BellRing size={30} aria-hidden /></span>
       <span className="device-main"><strong>{t(device.name)}</strong>{room && <span className="muted">{room}</span>}
         <span className="muted">{!ok ? t('st.unknown') : t(active ? 'siren.active' : 'siren.idle')}</span>
         {err && <span className="sec-warn">{t('siren.err')}</span>}</span>
-      {can && ok && (ask ? (
+      {can && ok ? (ask ? (
         <span className="sheet-actions"><span>{t('siren.confirm')}</span>
           <select aria-label={t('cfg.seconds')} value={sec} onChange={(e) => setSec(Number(e.target.value))}>{[5, 10, 15, 30].filter((n) => n <= (status?.siren.confirmedS ?? 5)).map((n) => <option key={n} value={n}>{t('cfg.sec', { n })}</option>)}</select>
           <button type="button" className="btn btn-lg" disabled={busy} onClick={() => setAsk(false)}>{t('sched.cancel')}</button>
           <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => void run(true)}>{t('siren.go')}</button></span>
       ) : (
-        <span className="sheet-actions">
-          <button type="button" className="btn btn-stop btn-lg" disabled={busy || active} onClick={() => setAsk(true)}>{t('siren.sound')}</button></span>))}
+        <span className="sheet-actions">{canStop && stopBtn}
+          <button type="button" className="btn btn-stop btn-lg" disabled={busy || active} onClick={() => setAsk(true)}>{t('siren.sound')}</button></span>)) : canStop && <span className="sheet-actions">{stopBtn}</span>}
     </div>
   );
 }

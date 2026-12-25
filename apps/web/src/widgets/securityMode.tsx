@@ -83,12 +83,11 @@ export function SecurityModeCard() {
 }
 
 /** Top of the Security page: mode, honest state, watched sensors, active alarm with its two stops, link to the rules. */
-export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string | null; sirenActive: boolean }) {
+export function SecurityStatusCard() {
   const { t, lang } = useT();
   const { status, perms } = useSecurity();
   const qc = useQueryClient();
   const clear = useMutation({ mutationFn: api.securityAlarmStop, onSuccess: (s) => { qc.setQueryData(['security'], s); void qc.invalidateQueries({ queryKey: ['security-events'] }); } });
-  const stop = useMutation({ mutationFn: () => api.liveCommand(sirenId!, { type: 'siren_power', on: false }), onSettled: () => void qc.invalidateQueries({ queryKey: ['snapshot'] }) });
   if (!status) return null;
   return (
     <section className={`card sec-head-card ${status.state === 'alarm' ? 'sec-alarm' : ''}`} aria-label={t('sm.title')}>
@@ -103,7 +102,6 @@ export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string |
         </div>)}
       <ModeSwitch status={status} />
       <div className="sheet-actions">
-        {sirenId && perms.includes('siren.control') && <button type="button" className={`btn btn-lg ${sirenActive ? 'btn-stop' : ''}`} disabled={stop.isPending} onClick={() => stop.mutate()}>{t('sm.stopSiren')}</button>}
         {status.alarm && perms.includes('security.disarm') && <button type="button" className="btn btn-lg" disabled={clear.isPending} onClick={() => clear.mutate()}>{t('sm.stopAlarm')}</button>}
       </div>
       <Link to="/security/settings" className="btn btn-ghost en-link"><Settings size={18} aria-hidden />{t('sm.settings')}<ChevronRight size={18} aria-hidden /></Link>

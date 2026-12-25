@@ -40,7 +40,7 @@ export function Security() {
   return (
     <div className="security">
       <PageHeader title={t('nav.security')} sub={sub} />
-      <SecurityStatusCard sirenId={sirens[0]?.id ?? null} sirenActive={Boolean(sirens[0]?.state.active)} />
+      <SecurityStatusCard />
       {!all.length ? (
         <div className="card sec-empty"><span className="g-icon"><ShieldQuestion size={34} aria-hidden /></span><h2>{t('sec.noDevices')}</h2><p className="muted">{t('sec.noDevicesHint')}</p>
           {integ && <Link to="/settings/integrations" className="btn btn-ghost en-link">{t('integrations.title')}<ChevronRight size={18} aria-hidden /></Link>}</div>
