@@ -90,6 +90,7 @@ export function mapTclClimate(all: HaEntity[], now: Date = new Date()): Device |
       schedule: { enabled: false, on: '18:00', off: '23:00' },
       fan: typeof a.fan_mode === 'string' ? a.fan_mode : null, swingV: typeof a.swing_mode === 'string' ? a.swing_mode : null, swingH: typeof a.swing_horizontal_mode === 'string' ? a.swing_horizontal_mode : null,
       tempMin: n(a.min_temp), tempMax: n(a.max_temp), fanModes: list(a.fan_modes), hvacModes: list(a.hvac_modes),
+      swingModes: list(a.swing_modes), swingHModes: list(a.swing_horizontal_modes), preset: typeof a.preset_mode === 'string' ? a.preset_mode : null, presetModes: list(a.preset_modes), hvacState: e.state,
     },
   } as Device;
 }

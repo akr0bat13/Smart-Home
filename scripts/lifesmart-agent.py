@@ -155,7 +155,8 @@ class Agent:
             try: await asyncio.wait_for(self.wake.wait(), HEARTBEAT_S)
             except asyncio.TimeoutError: pass
             self.wake.clear()
-            await self.flush()
+            try: await self.flush()
+            except Exception as e: print(f"flush failed: {type(e).__name__}; will retry")
             await asyncio.sleep(1)  # events arriving in bursts (door bounce) go out together
 
     # --- hub side
@@ -227,7 +228,8 @@ class Agent:
                 await self.hub_session()
             except PermissionError as e:
                 self.hub = "auth"; print(f"{e}. Not retrying (a wrong password could lock the hub)."); self.wake.set(); await asyncio.sleep(2); self.stop = True; return
-            except (ConnectionError, OSError, asyncio.TimeoutError) as e:
+            except asyncio.CancelledError: raise
+            except Exception as e:  # any other failure too (a bad packet, a library error): reconnect, never leave the agent dead
                 print(f"hub link lost: {type(e).__name__}")
             self.hub = "down"; self.wake.set()
             if asyncio.get_event_loop().time() - started > 600: delay = RETRY_S

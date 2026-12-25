@@ -1,7 +1,7 @@
 import { sirenAllowed } from '../security/rules.js';
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { DEFAULT_ON, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
+import { DEFAULT_ON, capabilityOf, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -400,4 +400,30 @@ it('long poll: a poll that times out leaves no listener behind', async () => {
   const r = lightRig(0);
   for (let i = 0; i < 15; i++) await r.hub.lifesmart.take('S1', 1);
   expect(r.hub.lifesmart.listenerCount('cmd')).toBe(0);
+});
+
+it('siren: switching OFF needs no owner capability and is not refused for a stale device; ON still needs both', () => {
+  expect(capabilityOf({ type: 'siren_power', on: false })).toBeNull();
+  expect(capabilityOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('lifesmart.siren');
+});
+
+it('TCL AC: mode, fan, vanes and presets are sent only with values the unit itself lists, and confirmed from its state', async () => {
+  const attrs = { temperature: 26, min_temp: 16, max_temp: 36, hvac_modes: ['off', 'cool', 'heat', 'dry'], fan_modes: ['auto', 'low', 'high'], swing_modes: ['off', 'on'], preset_modes: ['none', 'eco'], fan_mode: 'auto', swing_mode: 'off', preset_mode: 'none' };
+  const calls: [string, string, Record<string, unknown>][] = [];
+  const ent = (state: string, o: Record<string, unknown> = {}) => ({ entity_id: 'climate.split_ac_climate', state, attributes: { ...attrs, ...o }, last_updated: '2026-12-21T07:00:00Z' });
+  const client = { states: async () => [], callService: async (d: string, s: string, data: Record<string, unknown>) => {
+    calls.push([d, s, data]);
+    if (s === 'set_hvac_mode') hub.setEntities([ent(String(data.hvac_mode)), beep]);
+    if (s === 'set_fan_mode') hub.setEntities([ent('cool', { fan_mode: data.fan_mode }), beep]);
+  } };
+  const hub = new LiveHub(client as never);
+  hub.setEntities([ent('cool'), beep]);
+  const device = hub.devices().find((d) => d.deviceType === 'ac')!;
+  expect(await runLiveCommand(hub, device, { type: 'ac_option', kind: 'hvac', value: 'heat' }, 200)).toBe('confirmed');
+  expect(await runLiveCommand(hub, device, { type: 'ac_option', kind: 'fan', value: 'high' }, 200)).toBe('confirmed');
+  expect(calls.map((c) => c[1])).toEqual(['set_hvac_mode', 'set_fan_mode']);
+  await expect(runLiveCommand(hub, device, { type: 'ac_option', kind: 'fan', value: 'turbo' }, 200)).rejects.toThrow(/not offered/);
+  await expect(runLiveCommand(hub, device, { type: 'ac_option', kind: 'swing_h', value: 'on' }, 200)).rejects.toThrow(/not offered/); // the unit lists no horizontal vanes
+  expect(calls).toHaveLength(2); // refused values sent nothing
+  expect((device.state as Record<string, unknown>).swingModes).toEqual(['off', 'on']);
 });

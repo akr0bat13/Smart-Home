@@ -103,7 +103,7 @@ export function SecurityStatusCard({ sirenId, sirenActive }: { sirenId: string |
         </div>)}
       <ModeSwitch status={status} />
       <div className="sheet-actions">
-        {sirenId && sirenActive && perms.includes('siren.control') && <button type="button" className="btn btn-stop btn-lg" disabled={stop.isPending} onClick={() => stop.mutate()}>{t('sm.stopSiren')}</button>}
+        {sirenId && perms.includes('siren.control') && <button type="button" className={`btn btn-lg ${sirenActive ? 'btn-stop' : ''}`} disabled={stop.isPending} onClick={() => stop.mutate()}>{t('sm.stopSiren')}</button>}
         {status.alarm && perms.includes('security.disarm') && <button type="button" className="btn btn-lg" disabled={clear.isPending} onClick={() => clear.mutate()}>{t('sm.stopAlarm')}</button>}
       </div>
       <Link to="/security/settings" className="btn btn-ghost en-link"><Settings size={18} aria-hidden />{t('sm.settings')}<ChevronRight size={18} aria-hidden /></Link>
