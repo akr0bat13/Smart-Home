@@ -157,7 +157,6 @@ export function SirenCard({ device }: { device: Device }) {
       <span className="device-main"><strong>{t(device.name)}</strong>{room && <span className="muted">{room}</span>}
         <span className="muted">{!ok ? t('st.unknown') : t(active ? 'siren.active' : 'siren.idle')}</span>
         {err && <span className="sec-warn">{t('siren.err')}</span>}</span>
-      {snapshot?.appMode === 'live' && snapshot.access.permissions.includes('siren.control') && <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => void run(false)}>{t('siren.stop')}</button>}
       {can && ok && (ask ? (
         <span className="sheet-actions"><span>{t('siren.confirm')}</span>
           <select aria-label={t('cfg.seconds')} value={sec} onChange={(e) => setSec(Number(e.target.value))}>{[5, 10, 15, 30].filter((n) => n <= (status?.siren.confirmedS ?? 5)).map((n) => <option key={n} value={n}>{t('cfg.sec', { n })}</option>)}</select>
