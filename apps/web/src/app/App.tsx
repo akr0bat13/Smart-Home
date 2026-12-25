@@ -23,6 +23,9 @@ import { api } from '../shared/api/client';
 import { useSession, useSettingsSync } from '../shared/api/session';
 import { useHome, useLiveStream } from '../shared/api/home';
 import { useT } from '../shared/i18n';
+import { SecuritySettings } from '../pages/SecuritySettings';
+import { listenPushTaps } from '../shared/lib/push';
+import { Notifications } from '../pages/settings/Notifications';
 import { fmtTime } from '../shared/lib/format';
 import { handleBack } from '../shared/lib/back';
 import { NoAccess, PageBoundary } from '../shared/ui';
@@ -102,6 +105,7 @@ function Shell() {
             <Route path="/garden" element={guard('/garden', 'nav.garden', <Garden />)} />
             <Route path="/appliances" element={guard('/appliances', 'nav.appliances', <Appliances />)} />
             <Route path="/security" element={guard('/security', 'nav.security', <Security />)} />
+            <Route path="/security/settings" element={guard('/security', 'nav.security', <SecuritySettings />)} />
             <Route path="/automations/*" element={guard('/automations', 'nav.automations', <Automations />)} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/profile" element={<Profile />} />
@@ -113,6 +117,7 @@ function Shell() {
             <Route path="/settings/members/:id/edit" element={gate(perms.has('users.manage'), 'acc.edit', <MemberEdit />)} />
             <Route path="/settings/roles" element={gate(canUsers, 'roles.title', <RolesMatrix />)} />
             <Route path="/settings/sessions" element={<Sessions />} />
+            <Route path="/settings/notifications" element={<Notifications />} />
             <Route path="/settings/invitations" element={gate(perms.has('users.manage'), 'invitations.title', <Invitations />)} />
             <Route path="/settings/integrations" element={gate(perms.has('integrations.view'), 'integrations.title', <Integrations />)} />
             <Route path="/settings/integrations/:id" element={gate(perms.has('integrations.view'), 'integrations.title', <IntegrationDetails />)} />
@@ -150,7 +155,8 @@ function useAndroidBack() {
     const onEvent = (e: Event) => { (e as CustomEvent<{ result?: string }>).detail.result = run(); };
     addEventListener('sh:back', onEvent);
     const handle = Capacitor.isNativePlatform() ? CapApp.addListener('backButton', () => { if (run() === 'exit') void CapApp.exitApp(); }) : undefined;
-    return () => { removeEventListener('sh:back', onEvent); void handle?.then((h) => h.remove()); };
+    const stopTaps = listenPushTaps((to) => cur.current.navigate(to)); // a tap on a notification opens the screen it names
+    return () => { removeEventListener('sh:back', onEvent); void handle?.then((h) => h.remove()); stopTaps(); };
   }, []);
 }
 

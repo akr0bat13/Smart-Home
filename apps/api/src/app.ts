@@ -1,4 +1,7 @@
 import { existsSync } from 'node:fs';
+import { PushService, type Sender } from './push/service.js';
+import { fcmSender } from './push/fcm.js';
+import { liveEventPush } from './push/events.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
@@ -19,6 +22,7 @@ import { bangkokDay } from './live/consumption.js';
 import { HaClient } from './integrations/homeassistant.js';
 import { LiveHub } from './live/hub.js';
 import { loadLifeSmart } from './live/lifesmart-routes.js';
+import { fridgeRecorder } from './live/fridge-history.js';
 import { Scheduler } from './live/schedule.js';
 import { startRuntimeLog } from './metrics.js';
 import { weatherSource } from './live/weather.js';
@@ -31,7 +35,7 @@ const status: Record<AdapterError['code'], number> = {
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
-export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean; hub?: LiveHub; fetch?: typeof fetch } = {}) {
+export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDir?: string; devOrigin?: string; logger?: boolean; relaxLimits?: boolean; hub?: LiveHub; fetch?: typeof fetch; pushSender?: Sender | null } = {}) {
   const db = opts.db ?? (await openDb());
   await migrate(db, migrationsDir);
   const auth = new AuthService(db);
@@ -103,10 +107,18 @@ export async function buildApp(opts: { db?: Db; sandboxes?: DemoSandboxes; webDi
   app.addHook('onClose', async () => hub.stop());
   const weather = weatherSource(db, { fetch: opts.fetch, haConfig: async () => (await hub.haClient?.config()) ?? null });
   const scheduler = new Scheduler(db, hub, weather);
+  const push = new PushService(db, opts.pushSender === undefined ? fcmSender() : opts.pushSender);
+  scheduler.notify = (homeId, m) => void push.notify(homeId, m);
+  const recordFridge = fridgeRecorder(db, homeId);
+  hub.on('change', (changed: Parameters<typeof recordFridge>[0]) => void recordFridge(changed).catch(() => undefined));
+  hub.on('liveEvent', (ev: { key: string; params?: Record<string, string>; at: string }, d: { name: string }) => {
+    const m = liveEventPush(ev, d.name);
+    if (m) void homeId().then((id) => (id ? push.notify(id, m) : undefined));
+  });
   if (!opts.hub && hub.haClient) { scheduler.start(); const stopLog = startRuntimeLog(app.log, db, hub.haClient); app.addHook('onClose', async () => stopLog()); } // production only; tests drive tick() directly
   app.addHook('onClose', async () => scheduler.stop());
   registerAudit(app, db);
-  registerRoutes(app, { fetch: opts.fetch, weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth, undefined, async (actor) => (actor.mode === 'live' ? (await hub.refresh(), hub.devices()) : sandboxes.get(`s:${actor.sessionId}`).snapshot().devices)) });
+  registerRoutes(app, { push, fetch: opts.fetch, weather, scheduler, hub, vault: process.env.ENCRYPTION_KEY ? new Vault(process.env.ENCRYPTION_KEY) : undefined, db, strict: !opts.relaxLimits, sandboxes, auth, members: new MemberService(db, auth, undefined, async (actor) => (actor.mode === 'live' ? (await hub.refresh(), hub.devices()) : sandboxes.get(`s:${actor.sessionId}`).snapshot().devices)) });
 
   if (opts.webDir && existsSync(opts.webDir)) {
     app.register(fastifyStatic, { root: path.resolve(opts.webDir) });

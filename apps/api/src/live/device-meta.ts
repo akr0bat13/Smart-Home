@@ -30,7 +30,7 @@ export class DeviceMeta {
 const body = z.object({
   name: z.string().trim().min(1).max(60).nullable().optional(),
   kind: z.enum(['door', 'window', 'unassigned']).nullable().optional(),
-  roomId: z.string().min(1).max(60).nullable().optional(),
+  roomId: z.string().max(60).nullable().optional(), // '' = deliberately in no room (null = back to the device's own room)
 }).strict().refine((b) => Object.keys(b).length > 0, 'empty');
 
 /** PATCH /api/live/devices/:id/meta: owner-chosen name, kind and room. Needs devices.manage (viewing a sensor is not enough). Never reaches the vendor. */

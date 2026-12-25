@@ -2,12 +2,14 @@ import { Fragment } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../shared/api/client';
 import { useState } from 'react';
-import { AppWindow, BellRing, ChevronRight, DoorClosed, DoorOpen, Magnet, PanelTopOpen, Pencil, Video, VideoOff } from 'lucide-react';
+import { BellRing, ChevronRight, Pencil, Video, VideoOff } from 'lucide-react';
 import type { Device } from '@smart-home/shared';
 import { useHome } from '../shared/api/home';
+import { useSecurity } from '../entities/security/useSecurity';
 import { useT } from '../shared/i18n';
 import { fmtStamp } from '../shared/lib/format';
 import { useFavorites } from '../shared/lib/prefs';
+import { sensorIcon } from '../entities/device/DeviceIcon';
 import { type SensorKind, kindOf, openKey, originalNameOf } from '../entities/device/sensorKind';
 import { BottomSheet, Segmented } from '../shared/ui';
 
@@ -46,7 +48,7 @@ export function DoorText({ device }: { device: Device }) {
 export function DoorSensorCard({ device, onOpen }: { device: Device; onOpen: () => void }) {
   const { t } = useT();
   const s = doorOf(device); const room = useRoom(device);
-  const kind = kindOf(device); const Icon = kind === 'window' ? (s === 'open' ? PanelTopOpen : AppWindow) : kind === 'unassigned' ? Magnet : s === 'open' ? DoorOpen : DoorClosed;
+  const Icon = sensorIcon(device);
   return (
     <button type="button" className={`card sensor door-${s}`} onClick={onOpen} aria-label={`${t(device.name)}: ${t('rooms.more')}`}>
       <span className="sensor-icon"><Icon size={30} aria-hidden /></span>
@@ -74,7 +76,7 @@ export function DeviceMetaEditor({ device, onClose }: { device: Device; onClose:
   const sensor = device.deviceType === 'door_sensor'; // door/window applies to opening sensors only
   const dirty = f.name.trim() !== start.name || f.kind !== start.kind || f.roomId !== start.roomId;
   const save = useMutation({
-    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), ...(sensor && { kind: f.kind }), roomId: f.roomId || null }),
+    mutationFn: () => api.patchDeviceMeta(device.id, { name: f.name.trim() === originalNameOf(device) ? null : f.name.trim(), ...(sensor && { kind: f.kind }), ...(f.roomId !== start.roomId && { roomId: f.roomId }) }), // '' = no room; unchanged = not sent
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['snapshot'] }); onClose(); },
   });
   const close = () => (dirty ? setAsk(true) : onClose()); // Android Back and the close button ask first when something is unsaved
@@ -142,24 +144,29 @@ export function SirenCard({ device }: { device: Device }) {
   const [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(false);
   const ok = device.availability === 'online' && !device.stale && device.stateAccuracy === 'confirmed';
   const can = snapshot?.appMode === 'live' && snapshot.access.permissions.includes('siren.control') && (snapshot.liveCommands ?? []).includes('lifesmart.siren');
+  const { status } = useSecurity();
+  const [sec, setSec] = useState(5);
   const run = async (on: boolean) => {
     setBusy(true); setErr(false);
-    try { await api.liveCommand(device.id, on ? { type: 'siren_power', on, seconds: 5 } : { type: 'siren_power', on }); } catch { setErr(true); }
+    try { await api.liveCommand(device.id, on ? { type: 'siren_power', on, seconds: sec } : { type: 'siren_power', on }); } catch { setErr(true); }
     finally { setBusy(false); setAsk(false); void qc.invalidateQueries({ queryKey: ['snapshot'] }); }
   };
   const active = ok && Boolean(device.state.active);
+  const canStop = snapshot?.appMode === 'live' && snapshot.access.permissions.includes('siren.control'); // an OFF is always offered, even when the state is unknown
+  const stopBtn = <button type="button" className="btn btn-lg" disabled={busy} onClick={() => void run(false)}>{t('siren.stop')}</button>;
   return (
     <div className="card sensor"><span className="sensor-icon"><BellRing size={30} aria-hidden /></span>
       <span className="device-main"><strong>{t(device.name)}</strong>{room && <span className="muted">{room}</span>}
         <span className="muted">{!ok ? t('st.unknown') : t(active ? 'siren.active' : 'siren.idle')}</span>
         {err && <span className="sec-warn">{t('siren.err')}</span>}</span>
-      {can && ok && (ask ? (
+      {can && ok ? (ask ? (
         <span className="sheet-actions"><span>{t('siren.confirm')}</span>
+          <select aria-label={t('cfg.seconds')} value={sec} onChange={(e) => setSec(Number(e.target.value))}>{[5, 10, 15, 30].filter((n) => n <= (status?.siren.confirmedS ?? 5)).map((n) => <option key={n} value={n}>{t('cfg.sec', { n })}</option>)}</select>
           <button type="button" className="btn btn-lg" disabled={busy} onClick={() => setAsk(false)}>{t('sched.cancel')}</button>
           <button type="button" className="btn btn-stop btn-lg" disabled={busy} onClick={() => void run(true)}>{t('siren.go')}</button></span>
       ) : (
-        <span className="sheet-actions">{active && <button type="button" className="btn btn-lg" disabled={busy} onClick={() => void run(false)}>{t('siren.stop')}</button>}
-          <button type="button" className="btn btn-stop btn-lg" disabled={busy || active} onClick={() => setAsk(true)}>{t('siren.sound')}</button></span>))}
+        <span className="sheet-actions">{canStop && stopBtn}
+          <button type="button" className="btn btn-stop btn-lg" disabled={busy || active} onClick={() => setAsk(true)}>{t('siren.sound')}</button></span>)) : canStop && <span className="sheet-actions">{stopBtn}</span>}
     </div>
   );
 }

@@ -15,8 +15,12 @@ const ACTIVE = new Set(['Running', 'Paused', 'Delayed start']);
  * The manufacturer's safeguards are not bypassed: a refused state is reported, never forced.
  */
 export async function runWasher(hub: LiveHub, cmd: WasherCommand, confirmMs: number): Promise<'confirmed' | 'timeout'> {
-  const client = hub.haClient;
-  if (!client) throw new AdapterError('not_connected', 'gateway not configured');
+  const real = hub.haClient;
+  if (!real) throw new AdapterError('not_connected', 'gateway not configured');
+  // The Xiaomi cloud answers "the device cannot do this in its current state" as a server error: say so instead of a generic failure.
+  const client = { callService: async (d: string, s: string, data: Record<string, unknown>) => {
+    try { await real.callService(d, s, data); } catch (e) { throw e instanceof AdapterError && e.code === 'upstream_error' ? new AdapterError('invalid_state', 'washer.refused') : e; }
+  } };
   const w = washerEntities(hub.entityList);
   const rules = washerRules({
     statusRaw: w.status?.state, door: w.door?.state, fault: w.fault?.state,
@@ -38,6 +42,7 @@ export async function runWasher(hub: LiveHub, cmd: WasherCommand, confirmMs: num
     if (!e || typeof min !== 'number' || typeof max !== 'number') throw new AdapterError('unsupported', 'delayed start is not available');
     if (cmd.minutes < min || cmd.minutes > max) throw new AdapterError('invalid_state', `delay must be ${min}..${max} min`);
     refuse(rules.delay);
+    if (Number(e.state) === cmd.minutes) return 'confirmed'; // already set: no needless write the machine could refuse
     await client.callService('number', 'set_value', { entity_id: e.entity_id, value: cmd.minutes });
     return (await hub.waitFor(e.entity_id, (x) => Number(x.state) === cmd.minutes, confirmMs)) ? 'confirmed' : 'timeout';
   }

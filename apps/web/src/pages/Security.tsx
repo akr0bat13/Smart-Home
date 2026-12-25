@@ -6,6 +6,7 @@ import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { plural } from '../shared/lib/format';
 import { NoAccess, PageHeader } from '../shared/ui';
+import { SecurityStatusCard } from '../widgets/securityMode';
 import { CameraCard, CamerasUnavailable, DoorSensorCard, SensorSheet, SirenCard, doorOf } from '../widgets/security';
 
 export function Security() {
@@ -39,6 +40,7 @@ export function Security() {
   return (
     <div className="security">
       <PageHeader title={t('nav.security')} sub={sub} />
+      <SecurityStatusCard />
       {!all.length ? (
         <div className="card sec-empty"><span className="g-icon"><ShieldQuestion size={34} aria-hidden /></span><h2>{t('sec.noDevices')}</h2><p className="muted">{t('sec.noDevicesHint')}</p>
           {integ && <Link to="/settings/integrations" className="btn btn-ghost en-link">{t('integrations.title')}<ChevronRight size={18} aria-hidden /></Link>}</div>

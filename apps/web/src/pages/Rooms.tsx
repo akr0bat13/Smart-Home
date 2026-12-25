@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Pencil, Search } from 'lucide-react';
 import type { Device, Snapshot } from '@smart-home/shared';
@@ -6,6 +7,7 @@ import { DeviceCard } from '../entities/device/DeviceCard';
 import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { type WasherState, isActive, stateOf } from '../entities/device/model';
 import { AllDevicesIcon, NoRoomIcon, roomIcon } from '../entities/room/icon';
+import { ApiError, api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useT } from '../shared/i18n';
 import { fmtStamp, hoursMin, plural } from '../shared/lib/format';
@@ -34,6 +36,7 @@ export function Rooms() {
   const [water, setWater] = useState(false);
   const [favs, setFavs] = useFavorites();
   const s = snapshot;
+  const [rn, setRn] = useState<string | null>(null);
   const nameOf = (d: Device) => `${t(d.name)} ${t(`dtype.${d.deviceType}`)}`.toLowerCase();
   const cnt = (n: number) => t(`more.devices.${plural(lang, n, ['one', 'few', 'many'])}`, { n });
   const found = useMemo(() => {
@@ -42,6 +45,7 @@ export function Rooms() {
   }, [q, s, lang]);
   if (!s) return <div className="skeleton" aria-busy="true" style={{ height: 240 }} />;
 
+  const canRename = s.appMode === 'live' && s.access.permissions.includes('rooms.manage');
   const orphans = noRoom(s);
   const inRoom = (rid: string) => rid === ALL ? s.devices : rid === NONE ? orphans : s.devices.filter((d) => d.roomId === rid);
   const roomName = (rid: string) => rid === ALL ? t('rooms.all') : rid === NONE ? t('rooms.none') : t(s.rooms.find((r) => r.id === rid)?.name ?? 'rooms.notFound');
@@ -88,7 +92,7 @@ export function Rooms() {
           <h2 className="muted">{t('rooms.devicesFound')}</h2>
           {found.length === 0 ? <EmptyState text={t('rooms.nothing')} /> : found.map((d) => (
             <button key={d.id} type="button" className="room-row" onClick={() => setOpen(d.id)}>
-              <span className="device-icon"><DeviceIcon type={d.deviceType} /></span>
+              <span className="device-icon"><DeviceIcon type={d.deviceType} device={d} /></span>
               <span className="device-main"><span className="device-name">{t(d.name)}</span><span className="device-line">{roomName(s.rooms.some((r) => r.id === d.roomId) ? d.roomId : NONE)}</span></span>
               <ChevronRight size={18} aria-hidden />
             </button>
@@ -98,7 +102,8 @@ export function Rooms() {
 
       <section className={`rooms-content ${sel ? 'has-sel' : ''}`} aria-label={roomName(sel ?? ALL)}>
         <Link to="/rooms" className="back rooms-back"><ChevronLeft size={18} />{t('nav.rooms')}</Link>
-        <h1>{roomName(sel ?? ALL)}</h1>
+        <h1>{roomName(sel ?? ALL)}{canRename && sel && sel !== NONE && sel !== ALL && <button type="button" className="icon-btn" aria-label={t('rooms.renameTitle')} onClick={() => setRn(roomName(sel))}><Pencil size={16} aria-hidden /></button>}</h1>
+        {rn !== null && sel && <RenameRoom id={sel} start={rn} onClose={() => setRn(null)} />}
         {(() => {
           const devs = inRoom(sel ?? ALL);
           const online = devs.filter((d) => d.availability === 'online' && !d.stale).length;
@@ -147,4 +152,24 @@ export function Rooms() {
       </div>
     );
   }
+}
+
+function RenameRoom({ id, start, onClose }: { id: string; start: string; onClose: () => void }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const [v, setV] = useState(start);
+  const [err, setErr] = useState('');
+  const save = async (name: string | null) => {
+    try { await api.renameRoom2(id, name); await qc.invalidateQueries({ queryKey: ['snapshot'] }); onClose(); }
+    catch (e) { setErr(t(e instanceof ApiError && e.status === 409 ? 'rooms.dup' : 'sec.saveFail')); }
+  };
+  return (
+    <BottomSheet title={t('rooms.renameTitle')} side onClose={onClose}>
+      <label className="field"><span>{t('sec.name')}</span><input value={v} maxLength={40} onChange={(e) => setV(e.target.value)} /></label>
+      {err && <p className="intg-error" role="status">{err}</p>}
+      <div className="sheet-actions">
+        <button type="button" className="btn" onClick={() => void save(null)}>{t('rooms.resetName')}</button>
+        <button type="button" className="btn btn-lg" disabled={!v.trim()} onClick={() => void save(v.trim())}>{t('rooms.save')}</button></div>
+    </BottomSheet>
+  );
 }

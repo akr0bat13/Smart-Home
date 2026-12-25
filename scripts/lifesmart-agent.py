@@ -7,7 +7,7 @@ Stop: Ctrl+C. Keep the Mac awake meanwhile:  caffeinate -i python3 scripts/lifes
 Secrets are asked once (hidden) or read from LS_LOCAL_PASSWORD / LS_AGENT_TOKEN, kept in memory only, never printed or written.
 The hub password never leaves this machine. The only command that can ever be sent is an on/off of a switch channel (fixed whitelist, 30 s lifetime, never replayed). Later it can run unchanged on a home server.
 """
-import argparse, asyncio, getpass, json, os, signal, sys, urllib.error, urllib.request, uuid
+import argparse, asyncio, getpass, json, os, signal, sys, time, urllib.error, urllib.request, uuid
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +20,7 @@ HEARTBEAT_S, KEEPALIVE_S, RESYNC_S = 60, 60, 6 * 3600
 MAX_QUEUE = 500
 CMD_TTL_S, CMD_WAIT_S, CMD_CONFIRM_S = 30, 50, 5
 SWITCH_CLS, SWITCH_CH = "SL_SW_CP3_V3", ("L1", "L2", "L3")
-SIREN_CLS, SIREN_MAX_S = "SL_SW_MJ1_V1", 10  # a siren sounds for at most this long, whatever the server asks
+SIREN_CLS, SIREN_MAX_S = "SL_SW_MJ1_V1", 30  # a siren sounds for at most this long, whatever the server asks
 RETRY_S = 30  # first wait before reconnecting to the hub; doubles up to 5 minutes
 
 
@@ -117,6 +117,7 @@ class Agent:
                         self.valev.clear()
                         try: await asyncio.wait_for(self.valev.wait(), 0.5)
                         except asyncio.TimeoutError: pass
+                    if siren and want: self.t0 = time.time(); print(f"siren: sent timed press for {c['sec']} s, hub confirmed={self.vals.get((c['dev'], c['ch'])) == want}")  # timing log for the independent-timer test
                     if self.vals.get((c["dev"], c["ch"])) == want: status = "confirmed"
                     if siren and want:  # belt and braces: our own OFF after the time, and at once when the sounding was not confirmed
                         asyncio.get_event_loop().call_later(c["sec"] + 2 if status == "confirmed" else 0, lambda d=c["dev"]: asyncio.ensure_future(self._siren_off(w, fac, d)))
@@ -126,6 +127,7 @@ class Agent:
             except Exception: pass
 
     async def _siren_off(self, w, fac, dev):
+        print(f"siren: agent sends its own OFF at +{time.time() - getattr(self, 't0', time.time()):.1f} s")
         try: w.write(fac.build_epset_packet(dev, "P1", 0x80, 0)); await w.drain()
         except Exception as e: print(f"siren off failed: {type(e).__name__}")
 
@@ -153,7 +155,8 @@ class Agent:
             try: await asyncio.wait_for(self.wake.wait(), HEARTBEAT_S)
             except asyncio.TimeoutError: pass
             self.wake.clear()
-            await self.flush()
+            try: await self.flush()
+            except Exception as e: print(f"flush failed: {type(e).__name__}; will retry")
             await asyncio.sleep(1)  # events arriving in bursts (door bounce) go out together
 
     # --- hub side
@@ -209,7 +212,9 @@ class Agent:
                 for dev, ch, chg in parse_schg(body.get("_schg") or {}):
                     if ch == "G" and "val" in chg and chg["val"] in (0, 1): self.event(dev, chg["val"])
                     elif ch in ("L1", "L2", "L3", "P1") and "val" in chg:
-                        if chg["val"] in (0, 1): self.vals[(dev, ch)] = chg["val"]; self.valev.set()
+                        if chg["val"] in (0, 1):
+                            if dev in self.sirens and chg["val"] == 0: print(f"siren: hub reports P1=0 at +{time.time() - getattr(self, 't0', time.time()):.1f} s")
+                            self.vals[(dev, ch)] = chg["val"]; self.valev.set()
                         w.write(fac.build_get_config_packet(node)); await w.drain()  # a switch/siren changed: read the full state now
         finally:
             if execer: execer.cancel()
@@ -223,7 +228,8 @@ class Agent:
                 await self.hub_session()
             except PermissionError as e:
                 self.hub = "auth"; print(f"{e}. Not retrying (a wrong password could lock the hub)."); self.wake.set(); await asyncio.sleep(2); self.stop = True; return
-            except (ConnectionError, OSError, asyncio.TimeoutError) as e:
+            except asyncio.CancelledError: raise
+            except Exception as e:  # any other failure too (a bad packet, a library error): reconnect, never leave the agent dead
                 print(f"hub link lost: {type(e).__name__}")
             self.hub = "down"; self.wake.set()
             if asyncio.get_event_loop().time() - started > 600: delay = RETRY_S
@@ -240,7 +246,7 @@ def selfcheck():
     sw = {"s"}; ok = {"id": "c1", "dev": "s", "ch": "L2", "on": True}
     assert valid_cmd(ok, sw, 1) and not valid_cmd(ok, sw, 31) and not valid_cmd({**ok, "ch": "P1"}, sw, 1) and not valid_cmd({**ok, "dev": "x"}, sw, 1) and not valid_cmd({**ok, "on": 1}, sw, 1) and not valid_cmd({**ok, "type": "x", "id": 5}, sw, 1)
     sr = {"p"}; on = {"id": "c2", "dev": "p", "ch": "P1", "on": True, "sec": 5}
-    assert valid_cmd({"id": "c3", "dev": "p", "ch": "P1", "on": False}, sw, 1, sr) and not valid_cmd({**on, "sec": 11}, sw, 1, sr) and not valid_cmd({**on, "sec": 0}, sw, 1, sr) and not valid_cmd({**on, "sec": True}, sw, 1, sr)
+    assert valid_cmd({"id": "c3", "dev": "p", "ch": "P1", "on": False}, sw, 1, sr) and not valid_cmd({**on, "sec": 31}, sw, 1, sr) and not valid_cmd({**on, "sec": 0}, sw, 1, sr) and not valid_cmd({**on, "sec": True}, sw, 1, sr)
     assert not valid_cmd({k: v for k, v in on.items() if k != "sec"}, sw, 1, sr) and not valid_cmd(on, sw, 1) and not valid_cmd({**ok, "sec": 3}, sw, 1, sr) and not valid_cmd({**on, "ch": "L1"}, sw, 1, sr)
     print("selfcheck ok")
 

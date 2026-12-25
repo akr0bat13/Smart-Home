@@ -1,6 +1,7 @@
+import { sirenAllowed } from '../security/rules.js';
 import { expect, it } from 'vitest';
 import { LiveHub } from './hub.js';
-import { DEFAULT_ON, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
+import { DEFAULT_ON, capabilityOf, enabledCapabilities, judgeStart, liveCommandSchema, permissionOf, runLiveCommand, type StartSample } from './commands.js';
 
 const num = (id: string, state: string, min: number, max: number) => ({ entity_id: id, state, attributes: { min, max }, last_updated: '2026-12-20T07:00:00Z' });
 const T = 'number.x_rd01j2_target_temperature_p_3_2';
@@ -97,6 +98,21 @@ it('irrigation start: writes duration then opens, confirmed only with the device
   await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 999 }, 4000)).rejects.toThrow(/1\.\./);
   r.hub.stop();
 }, 15000);
+
+it('irrigation start: an unknown state is never reported as "valve open": unavailable controller, source conflict and a real running cycle are told apart', async () => {
+  const r = irrigationRig(true);
+  await r.hub.pollTuya();
+  const ok = r.hub['opts'].tuya!.status;
+  r.hub['opts'].tuya!.status = async () => { throw new Error('sign invalid'); };
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/tuya_unavailable: sign invalid/);
+  r.hub['opts'].tuya!.status = ok;
+  r.hub.setEntities([{ entity_id: 'valve.x_sprinkler_controller_valve', state: 'open', attributes: {}, last_updated: '2026-12-20T07:00:00Z' }]); // gateway says open, controller says closed
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/state_conflict: controller switch false, gateway valve/);
+  r.dp.switch_1 = true; r.dp.countdown_left = 5; // really running
+  await expect(runLiveCommand(r.hub, r.device(), { type: 'irrigation_start', minutes: 2 }, 3000)).rejects.toThrow(/already running \(controller: switch true, countdown_left 5\)/);
+  expect(r.sent).toEqual([]); // nothing was written in any of the three cases
+  r.hub.stop();
+}, 20000);
 
 it('irrigation start: valve open on both paths but no countdown shown -> stays open under the armed device timer (not an error)', async () => {
   const r = irrigationRig(false);
@@ -353,8 +369,10 @@ function sirenRig() {
 
 it('siren: needs the siren permission and its own switch, a bounded duration, and is never sent without a person asking', async () => {
   expect(permissionOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('siren.control');
-  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 11 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 31 }).success).toBe(false);
   expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 0 }).success).toBe(false);
+  expect(liveCommandSchema.safeParse({ type: 'siren_power', on: true, seconds: 30 }).success).toBe(true); // the schema allows the ceiling; the owner-confirmed step (SIREN_CONFIRMED_S, 5 s by default) decides
+  expect(sirenAllowed(5)).toBe(true); expect(sirenAllowed(15)).toBe(false); expect(sirenAllowed(7)).toBe(false);
   expect(DEFAULT_ON).not.toContain('lifesmart.siren'); // off until the owner enables it
   const r = sirenRig();
   expect(await r.hub.lifesmart.take('S1', 0)).toEqual([]); // nothing is queued by merely having the device
@@ -376,4 +394,36 @@ it('siren: the agent gets dev/P1/on/seconds once; a stop replaces a waiting soun
   expect(await late).toBe('timeout');
   r.hub.lifesmart.set([], { lastContactAt: new Date().toISOString(), lastSnapshotAt: null, hub: 'up', version: '1', session: 'S2', lastSeq: 0 });
   expect(await r.hub.lifesmart.take('S2', 0)).toEqual([]); // ... and not run after a reconnect
+});
+
+it('long poll: a poll that times out leaves no listener behind', async () => {
+  const r = lightRig(0);
+  for (let i = 0; i < 15; i++) await r.hub.lifesmart.take('S1', 1);
+  expect(r.hub.lifesmart.listenerCount('cmd')).toBe(0);
+});
+
+it('siren: switching OFF needs no owner capability and is not refused for a stale device; ON still needs both', () => {
+  expect(capabilityOf({ type: 'siren_power', on: false })).toBeNull();
+  expect(capabilityOf({ type: 'siren_power', on: true, seconds: 5 })).toBe('lifesmart.siren');
+});
+
+it('TCL AC: mode, fan, vanes and presets are sent only with values the unit itself lists, and confirmed from its state', async () => {
+  const attrs = { temperature: 26, min_temp: 16, max_temp: 36, hvac_modes: ['off', 'cool', 'heat', 'dry'], fan_modes: ['auto', 'low', 'high'], swing_modes: ['off', 'on'], preset_modes: ['none', 'eco'], fan_mode: 'auto', swing_mode: 'off', preset_mode: 'none' };
+  const calls: [string, string, Record<string, unknown>][] = [];
+  const ent = (state: string, o: Record<string, unknown> = {}) => ({ entity_id: 'climate.split_ac_climate', state, attributes: { ...attrs, ...o }, last_updated: '2026-12-21T07:00:00Z' });
+  const client = { states: async () => [], callService: async (d: string, s: string, data: Record<string, unknown>) => {
+    calls.push([d, s, data]);
+    if (s === 'set_hvac_mode') hub.setEntities([ent(String(data.hvac_mode)), beep]);
+    if (s === 'set_fan_mode') hub.setEntities([ent('cool', { fan_mode: data.fan_mode }), beep]);
+  } };
+  const hub = new LiveHub(client as never);
+  hub.setEntities([ent('cool'), beep]);
+  const device = hub.devices().find((d) => d.deviceType === 'ac')!;
+  expect(await runLiveCommand(hub, device, { type: 'ac_option', kind: 'hvac', value: 'heat' }, 200)).toBe('confirmed');
+  expect(await runLiveCommand(hub, device, { type: 'ac_option', kind: 'fan', value: 'high' }, 200)).toBe('confirmed');
+  expect(calls.map((c) => c[1])).toEqual(['set_hvac_mode', 'set_fan_mode']);
+  await expect(runLiveCommand(hub, device, { type: 'ac_option', kind: 'fan', value: 'turbo' }, 200)).rejects.toThrow(/not offered/);
+  await expect(runLiveCommand(hub, device, { type: 'ac_option', kind: 'swing_h', value: 'on' }, 200)).rejects.toThrow(/not offered/); // the unit lists no horizontal vanes
+  expect(calls).toHaveLength(2); // refused values sent nothing
+  expect((device.state as Record<string, unknown>).swingModes).toEqual(['off', 'on']);
 });

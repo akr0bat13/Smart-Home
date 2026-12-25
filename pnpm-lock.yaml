@@ -93,6 +93,9 @@ importers:
       '@capacitor/core':
         specifier: ^9.2.0
         version: 9.2.0
+      '@capacitor/push-notifications':
+        specifier: 9.0.3
+        version: 9.0.3(@capacitor/core@9.2.0)
       '@smart-home/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -162,6 +165,11 @@ packages:
 
   '@capacitor/core@9.2.0':
     resolution: {integrity: sha512-9vQsUqeDrHHhfZPcqbgcg2X/0QEy3rzIlt6UxL2ozgSnET3ELJBDxJedMl9bHyfeCrOnEmdYBLDyuGPgEVUiWA==}
+
+  '@capacitor/push-notifications@9.0.3':
+    resolution: {integrity: sha512-ekG9QkIi4nigyMdmUGbmJWe4s7ANuupI2+RLnDd8qT5bM5mteB/Y31kAb9+Nj51BlU5mBbAn4hIVrcNTQ5vgXw==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
 
   '@electric-sql/pglite@0.6.3':
     resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
@@ -2326,6 +2334,10 @@ snapshots:
   '@capacitor/core@9.2.0':
     dependencies:
       tslib: 2.9.1
+
+  '@capacitor/push-notifications@9.0.3(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
 
   '@electric-sql/pglite@0.6.3': {}
 

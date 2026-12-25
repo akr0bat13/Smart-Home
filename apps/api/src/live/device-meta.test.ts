@@ -90,3 +90,24 @@ it('meta renames a switch channel or siren without a door/window kind and keeps 
   const [out] = m.apply([l1!]);
   expect([out!.name, out!.roomId, out!.state.originalName, 'userKind' in out!.state]).toEqual(['Гостиная', 'living', 'Switch L1', false]);
 });
+
+it('a device can be taken out of its own room: "" means no room, null means back to the default', () => {
+  const m = new DeviceMeta();
+  const fridge = { id: 'ha:fridge', name: 'Fridge', roomId: 'kitchen', state: {}, deviceType: 'fridge' } as never;
+  m.set('ha:fridge', { name: null, kind: null, roomId: '' });
+  expect(m.apply([fridge])[0]!.roomId).toBe('');
+  m.set('ha:fridge', { name: null, kind: null, roomId: null });
+  expect(m.apply([fridge])[0]!.roomId).toBe('kitchen');
+});
+
+it('rooms can be renamed by someone who may manage rooms; empty or duplicate names are refused; null restores the original', async () => {
+  const opts = () => call(owner, 'GET', '/api/snapshot').then((r) => r.json().roomOptions as { id: string; name: string }[]);
+  const [a, b] = await opts();
+  expect((await call(owner, 'PATCH', `/api/live/rooms/${a!.id}`, { name: 'Моя комната' })).statusCode).toBe(200);
+  expect((await opts()).find((r) => r.id === a!.id)!.name).toBe('Моя комната');
+  expect((await call(owner, 'PATCH', `/api/live/rooms/${b!.id}`, { name: 'моя комната' })).statusCode).toBe(409);
+  expect((await call(owner, 'PATCH', `/api/live/rooms/${a!.id}`, { name: '  ' })).statusCode).toBe(400);
+  expect((await call(viewer, 'PATCH', `/api/live/rooms/${a!.id}`, { name: 'X' })).statusCode).toBe(403);
+  await call(owner, 'PATCH', `/api/live/rooms/${a!.id}`, { name: null });
+  expect((await opts()).find((r) => r.id === a!.id)!.name).toBe(a!.name);
+});

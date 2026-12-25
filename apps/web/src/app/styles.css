@@ -609,3 +609,15 @@ button.tile-fav { text-align: left; font: inherit; cursor: pointer; }
 .tile-main:disabled { opacity: .7; cursor: progress; }
 .tile-main .tile-val { font-size: 16px; font-weight: 600; color: var(--muted); }
 .tile-fav.is-on .tile-main .tile-val { color: var(--accent); }
+.sec-mode { display: grid; gap: 12px; margin-bottom: 12px; }
+.sec-mode-head { display: flex; gap: 12px; align-items: center; color: var(--accent); }
+.sec-mode-head > span { display: grid; }
+.sec-mode-head strong { color: var(--ink); font-size: 18px; }
+.sec-mode .en-link { justify-content: space-between; }
+.sec-head-card { display: grid; gap: 12px; margin-bottom: 12px; }
+.sec-alarm { border-color: var(--warn); }
+.ev-row { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ev-row:first-child { border-top: 0; }
+.ev-new { color: var(--accent); font-weight: 650; font-size: 13px; }
+.pf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.pf-actions { display: grid; gap: 8px; margin-top: 12px; }

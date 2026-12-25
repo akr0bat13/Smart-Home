@@ -37,5 +37,30 @@ case "${1:-}" in
   status)
     if alive; then echo "Running (pid $(cat "$PID"))."; tail -3 "$LOG" 2>/dev/null || true; else echo "Not running."; fi;;
   logs) tail -n 40 -f "$LOG";;
-  *) echo "usage: $0 setup|start|stop|status|logs"; exit 2;;
+  # Automatic start at login and restart after any exit (internet loss, sleep, crash), so nothing has to be typed by hand.
+  # The two secrets live in the macOS Keychain, never in a file.
+  service-install)
+    [[ -f "$ENVF" ]] || { echo "Run '$0 setup' first."; exit 1; }
+    read -r -s -p "Local hub password (hidden): " p1; echo; read -r -s -p "Agent token (hidden): " p2; echo
+    security add-generic-password -U -a "$USER" -s smart-home-hub-password -w "$p1"; security add-generic-password -U -a "$USER" -s smart-home-agent-token -w "$p2"; unset p1 p2
+    PL="$HOME/Library/LaunchAgents/app.smarthome.agent.plist"; mkdir -p "$(dirname "$PL")"
+    cat > "$PL" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>app.smarthome.agent</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>$HERE/lifesmart-agent.sh</string><string>service-run</string></array>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>20</integer>
+<key>StandardOutPath</key><string>$LOG</string><key>StandardErrorPath</key><string>$LOG</string>
+</dict></plist>
+PLIST
+    launchctl unload "$PL" 2>/dev/null || true; launchctl load "$PL"; echo "Installed: the agent now starts at login and restarts itself. Log: $LOG";;
+  service-run)  # called by launchd only
+    . "$ENVF"
+    export LS_LOCAL_PASSWORD="$(security find-generic-password -a "$USER" -s smart-home-hub-password -w)" LS_AGENT_TOKEN="$(security find-generic-password -a "$USER" -s smart-home-agent-token -w)"
+    exec caffeinate -i "$PY" "$AGENT" --hub "$LS_HUB" --server "$SH_SERVER" --lib "$LS_LIB";;
+  service-uninstall)
+    PL="$HOME/Library/LaunchAgents/app.smarthome.agent.plist"; launchctl unload "$PL" 2>/dev/null || true; rm -f "$PL"
+    security delete-generic-password -a "$USER" -s smart-home-hub-password >/dev/null 2>&1 || true; security delete-generic-password -a "$USER" -s smart-home-agent-token >/dev/null 2>&1 || true; echo "Removed.";;
+  *) echo "usage: $0 setup|start|stop|status|logs|service-install|service-uninstall"; exit 2;;
 esac

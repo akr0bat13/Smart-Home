@@ -17,7 +17,7 @@ export interface SessionRow { id: string; userAgent: string | null; createdAt: s
 export const authEvents = { onExpired: () => {} };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) { super(code); }
+  constructor(public status: number, public code: string, public data?: unknown) { super(code); }
 }
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -31,12 +31,36 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   let data: unknown = {};
   if (text) { try { data = JSON.parse(text); } catch { if (res.ok) throw new ApiError(res.status, 'bad_response'); } }
   if (res.status === 401 && !path.startsWith('/auth/')) authEvents.onExpired();
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error', data);
   return data as T;
 }
 
 export interface LsAgent { token: { status: 'active' | 'revoked'; fingerprint: string; createdAt: string; revokedAt: string | null; lastUsedAt: string | null } | null; link: { online: boolean; hub: 'up' | 'down' | 'auth'; lastContactAt: string | null; lastSnapshotAt: string | null; version: string; deviceCount: number } | null; retentionDays: number }
+export type SecMode = 'home' | 'away' | 'night';
+export type SecState = 'disarmed' | 'arming' | 'armed' | 'entry_delay' | 'alarm' | 'limited' | 'agent_down';
+export interface SecProblem { id: string; name: string; reason: 'open' | 'offline' | 'stale' | 'unknown' }
+export interface SecModeCfg { sensors: string[] | null; exitDelay: number; entryDelay: number; notify: boolean; sirenAuto: boolean; sirenSeconds: number }
+export interface SecStatus {
+  mode: SecMode; modeAt: string; modeBy: string | null; serverTime: string; state: SecState; armedAt: string | null; entryUntil: string | null;
+  alarm: { at: string; device: string | null; deviceKind: 'door' | 'window' | 'unassigned'; mode: SecMode; siren: string | null } | null; problems: SecProblem[]; controlledCount: number; excludedCount: number; siren: { confirmedS: number; autoUnlocked: boolean }; unavailableCount: number; excluded: { id: string; name: string }[]; agentOnline: boolean; unread: number;
+  config: { away: SecModeCfg; night: SecModeCfg }; sensors: { id: string; name: string }[];
+}
+export interface SecEvent { id: number; at: string; kind: string; deviceKey: string | null; deviceName: string | null; deviceKind: 'door' | 'window' | 'unassigned' | null; mode: SecMode | null; reason: string | null; actor: string | null; siren: string | null; silent: boolean; read: boolean }
+export type PushCategory = 'security_alarm' | 'siren' | 'automation_error' | 'automation_missed' | 'automation_ok' | 'washer_done' | 'fridge' | 'connection';
+export type PushPrefs = { categories: Record<PushCategory, boolean>; hideOnLock: boolean; serverReady: boolean };
 export const api = {
+  renameRoom2: (id: string, name: string | null) => request<{ ok: true }>(`/live/rooms/${encodeURIComponent(id)}`, 'PATCH', { name }),
+  fridgeHistory: () => request<{ points: { at: string; fridge: number | null; freezer: number | null }[] }>('/live/fridge/history'),
+  pushPrefs: () => request<PushPrefs>('/me/push'),
+  setPushPrefs: (p: { categories: Partial<Record<PushCategory, boolean>>; hideOnLock: boolean }) => request<PushPrefs>('/me/push', 'PUT', p),
+  pushRegister: (token: string) => request<{ ok: true }>('/me/push/register', 'POST', { token, platform: 'android' }),
+  pushUnregister: (token: string) => request<{ ok: true }>('/me/push/unregister', 'POST', { token }),
+  security: () => request<SecStatus>('/live/security'),
+  securityMode: (mode: SecMode, o: { force?: boolean; exclude?: string[] } = {}) => request<SecStatus>('/live/security/mode', 'POST', { mode, ...(o.force ? { force: true } : {}), ...(o.exclude?.length ? { exclude: o.exclude } : {}) }),
+  securityConfig: (config: SecStatus['config']) => request<SecStatus>('/live/security/config', 'PUT', config),
+  securityAlarmStop: () => request<SecStatus>('/live/security/alarm/stop', 'POST', {}),
+  securityEvents: (limit = 50) => request<{ items: SecEvent[] }>(`/live/security/events?limit=${limit}`),
+  securityRead: () => request<{ ok: true }>('/live/security/events/read', 'POST', {}),
   myAccess: () => request<{ expiresAt: string | null; rooms: { limited: boolean; count: number }; devices: { allowed: number; denied: number } }>('/me/access'),
   snapshot: () => request<Snapshot>('/snapshot'),
   command: (id: string, cmd: Command) => request<Snapshot>(`/devices/${id}/commands`, 'POST', cmd),
@@ -107,7 +131,7 @@ export interface SchedulesData {
   settings: AutoSettings; maxMinutes: number; timezone: string;
 }
 
-export interface AutoRun { schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null }
+export interface AutoRun { trace?: string[] | null; schedule_id: string | null; schedule_name: string; planned_for: string; executed_at: string; result: string; detail: string | null; minutes: number | null; cycle_started: string | null; cycle_sec: number | null; cycle_liters: number | null }
 export interface AutomationsData {
   automations: { id: string; kind: string; category: string; name: string; device: string; enabled: boolean; source: string;
     trigger: { type: 'time'; days: number[]; time: string } | { type: 'once'; date: string; time: string };

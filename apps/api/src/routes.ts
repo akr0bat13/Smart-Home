@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PushService } from './push/service.js';
+import { registerPushRoutes } from './push/routes.js';
 import { z } from 'zod';
 import {
   userSettingsSchema, acceptInviteSchema, appModeSchema, canControlDevice, canSeeDevice, can, commandSchema, deviceRoomSchema, effectivePermissions, enabledSchema,
@@ -15,8 +17,12 @@ import { TUYA_HOSTS, TuyaClient } from './integrations/tuya.js';
 import { registerScheduleRoutes } from './live/schedule-routes.js';
 import { metrics } from './metrics.js';
 import { registerBackupRoutes } from './backup.js';
+import { registerRoomNameRoutes, named, roomNames } from './live/room-names.js';
+import { registerFridgeHistory } from './live/fridge-history.js';
 import { registerLocationRoutes } from './live/location-routes.js';
 import { registerLifeSmartRoutes } from './live/lifesmart-routes.js';
+import { SecurityService } from './security/service.js';
+import { registerSecurityRoutes } from './security/routes.js';
 import { registerDeviceMetaRoutes } from './live/device-meta.js';
 import type { Scheduler } from './live/schedule.js';
 import { type WeatherNow, storeHours } from './live/weather.js';
@@ -35,8 +41,9 @@ const idParam = z.object({ id: z.string().min(1).max(60) });
 const uuidParam = z.object({ id: z.string().uuid() });
 const quick = z.enum(['lights_off', 'ac_off']);
 
-export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler }) {
-  const { db, sandboxes, auth, members, vault, hub } = deps;
+export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetch; hub: LiveHub; vault?: Vault; db: Db; strict: boolean; sandboxes: DemoSandboxes; auth: AuthService; members: MemberService; weather: (homeId: string) => Promise<WeatherNow>; scheduler: Scheduler; push: PushService }) {
+  const { db, sandboxes, auth, members, vault, hub, push } = deps;
+  registerPushRoutes(app, push);
 
   // Every API route needs a session. Public: health check and /api/auth/* (login, invitation, password reset).
   app.addHook('onRequest', async (req) => {
@@ -72,9 +79,10 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     await hub.refresh();
     const devices = hub.devices();
     const used = new Set(devices.map((d) => d.roomId));
-    const roomOptions = can(who(req), 'devices.manage') ? full.rooms.map((r) => ({ id: r.id, name: r.name })) : undefined;
+    const rooms = named(full.rooms, await roomNames(db, req.principal!.homeId));
+    const roomOptions = can(who(req), 'devices.manage') ? rooms.map((r) => ({ id: r.id, name: r.name })) : undefined;
     return filterSnapshot({
-      ...full, roomOptions, appMode: 'live', liveAvailable: true, devices, rooms: full.rooms.filter((r) => used.has(r.id)),
+      ...full, roomOptions, appMode: 'live', liveAvailable: true, devices, rooms: rooms.filter((r) => used.has(r.id)),
       energy: null, weather: null, security: null, automations: [],
       notifications: hub.events.map((e) => ({ id: e.id, kind: e.kind, at: e.at, level: e.level, key: e.key, params: e.params, read: e.read })),
       events: hub.events.map((e) => ({ id: e.id, at: e.at, kind: e.kind, key: e.key, params: e.params })),
@@ -124,6 +132,7 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
     if (!device || !canControlDevice(p, device)) throw new AuthError('forbidden', 'device not allowed');
     if (cmd.type === 'irrigation_start') hub.lastStart = { at: Date.now(), userId: p.userId };
     const status = await runLiveCommand(hub, device, cmd, cmd.type.startsWith('ac_') ? 25_000 : undefined); // the TCL cloud answers slower than the local gateway
+    if (cmd.type === 'siren_power' && status === 'confirmed') await security.log(p.homeId, { kind: cmd.on ? 'siren_on' : 'siren_off', deviceKey: device.id, deviceName: device.name, reason: 'manual', actor: p.name, siren: cmd.on ? 'on' : 'off' }); // a person did this, no invented cause
     return reply.code(status === 'confirmed' ? 200 : 504).send({ status });
   });
 
@@ -158,8 +167,25 @@ export function registerRoutes(app: FastifyInstance, deps: { fetch?: typeof fetc
   });
   registerBackupRoutes(app, { db, needUser });
   registerLocationRoutes(app, { db, needUser, fetch: deps.fetch });
+  registerFridgeHistory(app, { db, needUser });
+  registerRoomNameRoutes(app, { db, rooms: (req) => S(req).snapshot().rooms, notify: () => hub.pushAll(), needUser });
   registerDeviceMetaRoutes(app, { db, meta: hub.deviceMeta, devices: () => hub.devices(), notify: () => hub.pushAll(), roomIds: (req) => S(req).snapshot().rooms.map((r) => r.id), needUser, principal: who });
-  registerLifeSmartRoutes(app, { db, store: hub.lifesmart, strict: deps.strict, needUser, realUser });
+  // The automatic siren goes through the same checks as a tap: global lock, the owner's switch, a reachable siren. Nothing else may start it.
+  const sirenRun = async (homeId: string, on: boolean, seconds?: number) => {
+    const device = hub.devices().find((d) => d.deviceType === 'siren' && d.integrationId === 'lifesmart');
+    if (!device) return 'unavailable_none' as const;
+    if (on && globalLock()) return 'unavailable_locked' as const;
+    if (on && !(await enabledCapabilities(db, homeId)).includes('lifesmart.siren')) return 'unavailable_disabled' as const;
+    if (device.availability !== 'online' || device.stale) return 'unavailable_offline' as const;
+    try { return (await runLiveCommand(hub, device, { type: 'siren_power', on, ...(seconds ? { seconds } : {}) })) === 'confirmed' ? 'on' as const : 'failed' as const; } catch { return 'failed' as const; }
+  };
+  const homeOf = async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? '';
+  const security = new SecurityService(db, { notify: (homeId, m) => void push.notify(homeId, m), devices: () => hub.devices(), agentOnline: () => hub.lifesmart.online(),
+    sirenOn: async (s) => sirenRun(await homeOf(), true, s), sirenOff: async () => sirenRun(await homeOf(), false) });
+  security.start(async () => (await db.query<{ id: string }>('select id from homes limit 1'))[0]?.id ?? null);
+  app.addHook('onClose', async () => security.stop());
+  registerSecurityRoutes(app, { svc: security, needUser, has: (req, perm) => effectivePermissions(who(req)).has(perm) });
+  registerLifeSmartRoutes(app, { db, store: hub.lifesmart, strict: deps.strict, needUser, realUser, onChange: (homeId, c) => security.onChange(homeId, c) });
   registerScheduleRoutes(app, { db, scheduler: deps.scheduler, weather: deps.weather, needUser, realUser });
 
   // Cycle history and consumption (real recorded cycles only).

@@ -77,3 +77,15 @@ The token needs **no Railway variable**: it is created in the app, stored in the
 1. Start the agent. 2. Open Smart Home on Android → Security: 8 door sensors appear. 3. Open the front door: state «Открыта», last change updates, history gets a row. 4. Close it: «Закрыта» + row. 5. Same with the second door / the room window.
 6. `stop` the agent; within ~3 min the sensors show offline with the last known state (never «all closed»), Settings shows the agent offline.
 7. `start` again: a fresh snapshot arrives, states are current again. Do not touch the switch, siren or SPOT Mini.
+
+## Running by itself (no manual start/stop)
+
+The agent has to run in the home network (it talks to the hub over the LAN), so it cannot live on the server. What the server cannot do is start a dead process; what the agent now does is never end on its own: any network, hub or library error is a reason to reconnect (waits 10 s, doubling up to 5 min). Only a rejected token (401) or a wrong hub password stops it, on purpose.
+
+To start it at login and have macOS restart it after any exit:
+
+    scripts/lifesmart-agent.sh setup            # once, if not done yet
+    scripts/lifesmart-agent.sh service-install  # asks the two secrets (hidden), stores them in the macOS Keychain, installs a LaunchAgent
+    scripts/lifesmart-agent.sh service-uninstall
+
+Nothing is typed by hand after that. The Mac must stay awake (the service runs under `caffeinate`) and logged in; a closed lid or a Mac asleep stops the agent until it wakes. Log: `~/.smart-home-agent/agent.log`.

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { buildApp } from '../app.js';
 import { LiveHub } from './hub.js';
+import { runLiveCommand } from './commands.js';
 import { type Ctx, type Schedule, DEFAULT_SETTINGS, Scheduler, decide, isRainingNow, nextRun, plannedOn, rainIntensity } from './schedule.js';
 import type { WeatherNow } from './weather.js';
 
@@ -73,7 +74,7 @@ const dp: Record<string, unknown> = { switch_1: false, countdown_1: 12, countdow
 const valve = (s: string) => ({ entity_id: 'valve.x_sprinkler_controller_valve', state: s, attributes: {}, last_updated: '2026-12-20T07:00:00Z' });
 let hub: LiveHub;
 let clock = bkk('2026-12-21T07:00:10');
-let failSend = false;
+let failSend = false, noCountdown = false; // noCountdown: a controller that opens but never starts its own countdown (what happened on 23.12 16:00)
 const dry = [{ datetime: '2026-12-21T07:00:00+07:00', precipitation: 0, precipitation_probability: 5 }];
 let wx: WeatherNow = { available: true, current: { condition: 'sunny', temperature: 30, humidity: 70, windSpeed: 5, unit: '°C', windUnit: 'km/h' }, hourly: dry, daily: [] };
 const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clock).toISOString() }); // always fresh
@@ -81,7 +82,7 @@ const feed = async (): Promise<WeatherNow> => ({ ...wx, forecastAt: new Date(clo
 beforeAll(async () => {
   process.env.NODE_ENV = 'production'; process.env.BOOTSTRAP_TOKEN = 'bootstrap-token-for-tests';
   hub = new LiveHub({ states: async () => [valve(dp.switch_1 ? 'open' : 'closed')], callService: async () => undefined } as never, {
-    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { if (failSend) throw new Error('tuya down'); sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
+    tuya: { status: async () => Object.entries(dp).map(([code, value]) => ({ code, value })), send: async (c) => { if (failSend) throw new Error('tuya down'); sent.push(c); for (const x of c) dp[x.code] = x.value; if (dp.switch_1 && !noCountdown) dp.countdown_left = dp.countdown_1; hub.setEntities([valve(dp.switch_1 ? 'open' : 'closed')]); } },
   });
   hub.setEntities([valve('closed')]);
   ctx = await buildApp({ relaxLimits: true, hub });
@@ -104,6 +105,8 @@ it('scheduler: starts once at the planned time, never twice, and never late', as
   await s.tick(); await s.tick(); await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // repeated ticks and a "restarted" scheduler
   expect(await results()).toEqual(['done']);
   expect(sent).toEqual([[{ code: 'countdown_1', value: 2 }], [{ code: 'switch_1', value: true }]]); // duration first, then open: one cycle only
+  const trace = (await ctx.db.query<{ trace: string[] }>('select trace from irrigation_schedule_runs'))[0]!.trace;
+  expect(trace.join('\n')).toMatch(/trigger=schedule[\s\S]*valve\(HA entity\)[\s\S]*sending irrigation_start[\s\S]*result done/); // the whole run can be reconstructed
 
   await reset(); await addSchedule('B'); // planned 07:00, backend only back at 07:10: reported as missed, not executed
   clock = bkk('2026-12-21T07:10:00');
@@ -238,3 +241,46 @@ it('scheduler: a cycle already running (controller schedule or Tuya app) is neve
   expect(row!.detail).toMatch(/защитной остановкой/);
   dp.countdown_left = 0;
 }, 30000);
+
+it('scheduler: a restart after the cycle limit still closes a valve that is open (the guard is restored, and waits for a known state)', async () => {
+  await reset();
+  const id = randomUUID();
+  await ctx.db.query(`insert into irrigation_schedule_runs (id, home_id, schedule_name, planned_for, result, minutes, active_until) values ($1,$2,'R',now(),'done',13,$3)`, [id, homeId, new Date(clock - 60_000).toISOString()]);
+  dp.switch_1 = true; dp.countdown_left = 3; hub.setEntities([valve('open')]); await hub.pollTuya(); // limit passed a minute ago, the controller timer did not close it
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // a fresh process, nothing in memory
+  expect(dp.switch_1).toBe(false);
+  const [row] = await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs where id = $1', [id]);
+  expect(row!.detail).toMatch(/защитной остановкой/);
+  dp.countdown_left = 0;
+}, 30000);
+
+it('scheduler: when the controller never arms its countdown, Smart Home closes at the planned minute and the run stays a success with the reason', async () => {
+  await reset(); await addSchedule('T');
+  wx = { ...wx, current: { ...wx.current!, condition: 'sunny', precipitation: 0 } };
+  noCountdown = true;
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  await s.tick(); noCountdown = false;
+  const [r0] = await ctx.db.query<{ detail: string }>('select detail from irrigation_schedule_runs');
+  expect(r0!.detail).toMatch(/NOT proven/); // the fake controller shows no countdown
+  clock += 3 * 60_000; dp.switch_1 = true; hub.setEntities([valve('open')]); await hub.pollTuya();
+  await s.tick();
+  expect(dp.switch_1).toBe(false);
+  const [r] = await ctx.db.query<{ result: string; detail: string }>('select result, detail from irrigation_schedule_runs');
+  expect(r!.result).toBe('done');
+  expect(r!.detail).toMatch(/закрыт Smart Home в плановое время/);
+}, 30000);
+
+it('a manual start whose controller countdown is never armed is closed by Smart Home at the planned minute (and survives a restart)', async () => {
+  await reset(); noCountdown = true;
+  const s = new Scheduler(ctx.db, hub, feed, () => clock);
+  const dev = hub.devices().find((x) => x.deviceType === 'irrigation')!;
+  expect(await runLiveCommand(hub, dev, { type: 'irrigation_start', minutes: 2 })).toBe('confirmed'); // a hand start, no schedule involved
+  noCountdown = false;
+  expect(dp.switch_1).toBe(true);
+  await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // before the planned stop: nothing happens
+  expect(dp.switch_1).toBe(true);
+  clock += 2 * 60_000 + 1000; await new Scheduler(ctx.db, hub, feed, () => clock).tick(); // a fresh process after the planned stop
+  expect(dp.switch_1).toBe(false);
+  void s;
+}, 40000);
+

@@ -78,7 +78,7 @@ export function DeviceCard({ device, starred, onStar, hideTitle, onOpen }: { dev
   return (
     <article className={`device ${connected ? '' : 'device-off'} ${onOpen ? 'device-open' : ''} ${tapLight && light.on ? 'device-lit' : ''}`}
       onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,[role=switch]')) { if (tapLight) void light.toggle(); else onOpen(); } } : undefined}>
-      <div className="device-icon"><DeviceIcon type={device.deviceType} /></div>
+      <div className="device-icon"><DeviceIcon type={device.deviceType} device={device} /></div>
       <div className="device-main">
         {!hideTitle && (link && !onOpen ? <Link to={link} className="device-name">{t(device.name)}</Link> : <span className="device-name">{t(device.name)}</span>)}
         <span className="device-line">{line}</span>

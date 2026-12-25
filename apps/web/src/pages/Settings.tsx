@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { KeyRound, Database, History, Languages, LogIn, MapPin, Monitor, Moon, Plug, SlidersHorizontal, Sun, SunMoon, Users } from 'lucide-react';
+import { Bell, KeyRound, Database, History, Languages, LogIn, MapPin, Monitor, Moon, Plug, SlidersHorizontal, Sun, SunMoon, Users } from 'lucide-react';
 import { api } from '../shared/api/client';
 import { useHome } from '../shared/api/home';
 import { useSession } from '../shared/api/session';
@@ -30,6 +30,7 @@ export function Settings() {
       <SettingsGroup title={t('set.app')}>
         <SettingsRow key="theme" icon={SunMoon} title={t('settings.theme')} value={t(`theme.${theme}`)} onClick={() => setSheet('theme')} testId="row-theme" />
         <SettingsRow key="lang" icon={Languages} title={t('settings.language')} value={lang === 'ru' ? 'Русский' : 'English'} onClick={() => setSheet('lang')} testId="row-lang" />
+        {user && live && <SettingsRow key="push" icon={Bell} title={t('push.title')} to="/settings/notifications" testId="row-notifications" />}
         {user && <SettingsRow key="sess" icon={KeyRound} title={t('sessions.title')} to="/settings/sessions" />}
         {!user && <SettingsRow key="in" icon={LogIn} title={t('auth.signIn')} to="/login" />}
       </SettingsGroup>

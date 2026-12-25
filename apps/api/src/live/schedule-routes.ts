@@ -106,7 +106,7 @@ export function registerScheduleRoutes(app: FastifyInstance, d: {
     let schedules: Schedule[] = [];
     try { d.needUser(req, 'irrigation.schedule.view'); schedules = await db.query<Schedule>(`select ${COLS} from irrigation_schedules where home_id = $1 order by start_time, name`, [u.homeId]); } catch { /* no right to see irrigation rules */ }
     const settings = await d.scheduler.settings(u.homeId);
-    const lastRuns = await db.query<Run>(`select r.schedule_id, r.schedule_name, r.planned_for, r.created_at as executed_at, r.result, r.detail, r.minutes,
+    const lastRuns = await db.query<Run>(`select r.schedule_id, r.schedule_name, r.planned_for, r.created_at as executed_at, r.result, r.detail, r.minutes, r.trace,
         c.started_at as cycle_started, c.duration_sec as cycle_sec, c.liters::float as cycle_liters
       from irrigation_schedule_runs r left join lateral (select started_at, duration_sec, liters from irrigation_runs x where x.home_id = r.home_id and x.started_at >= r.planned_for and x.started_at < r.planned_for + interval '15 minutes' order by x.started_at limit 1) c on true
       where r.home_id = $1 order by r.planned_for desc limit 60`, [u.homeId]);

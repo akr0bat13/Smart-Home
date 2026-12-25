@@ -5,6 +5,7 @@ import { DeviceIcon } from '../entities/device/DeviceIcon';
 import { statusKey } from '../entities/device/model';
 import { useT } from '../shared/i18n';
 import { hoursMin } from '../shared/lib/format';
+import { programHint, programLabel } from '../entities/device/washerPrograms';
 import { Card, NumberField, Pill, Toggle, isValidInt } from '../shared/ui';
 
 type Can = { program: string[] | null; temperature: string[] | null; spin: string[] | null; drying: string[] | null; delayRange: [number, number] | null; delayMin: number | null; start: boolean; pause: boolean; stop: boolean };
@@ -14,10 +15,11 @@ const DELAYS = [60, 120, 180, 360];
 
 /** One compact washer card. Which controls exist and which are enabled comes from washerRules (the same rules the backend enforces). */
 /** Display label only (the command keeps the raw value). Only "none" for drying is known; every other value is shown as the device reports it. */
-export const dryingLabel = (t: (k: string) => string, v: string | null | undefined) => (v?.toLowerCase() === 'none' ? t('washer.dryNone') : v);
+const DRY: Record<string, string> = { 'wear immediately': 'Сразу надеть', store: 'Для хранения' };
+export const dryingLabel = (t: (k: string) => string, v: string | null | undefined) => (v?.toLowerCase() === 'none' ? t('washer.dryNone') : v ? DRY[v.trim().toLowerCase()] ?? v : v);
 
 export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: {
-  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<void>; note?: string; updated: string; bare?: boolean;
+  d: Device; enabled: (cap: string) => boolean; allowed: (perm: string) => boolean; send: (d: Device, cmd: object) => Promise<string | null | void>; note?: string; updated: string; bare?: boolean;
 }) {
   const { t, lang } = useT();
   const s = d.state as S;
@@ -32,9 +34,15 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: 
   const sel = (param: 'program' | 'temperature' | 'spin' | 'drying', label: string, options: string[] | null | undefined, current?: string | null, unit = '') => options && (
     <label className="field"><span className="muted">{label}</span>
       <select value={current ?? ''} disabled={!R.settings.ok} onChange={(e) => void send(d, { type: 'washer_set', param, value: e.target.value })}>
-        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{param === 'drying' ? dryingLabel(t, o) : o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
+        {current == null && <option value="" disabled>—</option>}{options.map((o) => <option key={o} value={o}>{param === 'drying' ? dryingLabel(t, o) : param === 'program' ? programLabel(o) : o}{unit && o !== '0' ? unit : ''}</option>)}</select></label>);
   const delayMin = can?.delayMin ?? 0;
-  const delayShown = delayOn || delayMin > 0;
+  const delayShown = delayOn; // never switched on by the app: only by the owner, in this session
+  const saved = !delayOn && delayMin > 0; // the machine reports a stored delay the owner did not ask for
+  // An immediate start with a delay stored on the machine would be delayed: reset it first and start only after the machine confirmed the reset.
+  const start = async () => {
+    if (!delayShown && delayMin > 0) { if (await send(d, { type: 'washer_delay', minutes: 0 })) return; }
+    await send(d, { type: 'washer_action', action: 'start' });
+  };
   const blockers = [R.settings, R.delay, R.start].map(why).filter((x): x is string => !!x);
   const firstWhy = R.phase === 'off' ? t('wl.offHelp') : blockers[0];
   const header = (
@@ -59,6 +67,7 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: 
       {R.settings.show && (
         <div className="stack">
           {sel('program', t('live.program'), can?.program, s.program)}
+          {programHint(s.program) && <p className="muted">{programHint(s.program)}</p>}
           <div className="grid grid-2">
             {sel('temperature', t('live.temp'), can?.temperature, s.temperature, ' °C')}
             {sel('spin', t('live.spin'), can?.spin, s.spin)}
@@ -72,6 +81,8 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: 
           <div className="ctl-row"><span className="ctl-label">{t('wl.delay')}</span>
             <Toggle label={t('wl.delay')} checked={delayShown} disabled={!R.delay.ok}
               onChange={(on) => { setDelayOn(on); if (!on && delayMin > 0) void send(d, { type: 'washer_delay', minutes: 0 }); }} /></div>
+          {saved && <p className="note">{t('wl.delaySaved', { t: hoursMin(delayMin, lang) })}</p>}
+          {!delayShown && !saved && <p className="muted">{t('wl.noDelay')}</p>}
           {delayShown && can?.delayRange && (
             <>
               <div className="chips" role="radiogroup" aria-label={t('wl.delay')}>
@@ -97,7 +108,7 @@ export function WasherPanel({ d, enabled, allowed, send, note, updated, bare }: 
 
       <div className="ctl-row">
         {R.start.show && (R.phase === 'standby' || R.phase === 'off' || R.phase === 'done' || R.phase === 'unknown' || R.phase === 'error' || R.phase === 'offline') &&
-          <button type="button" className="btn btn-lg" disabled={!R.start.ok} onClick={() => void send(d, { type: 'washer_action', action: 'start' })}><Play size={16} />{t(delayShown && delayMin > 0 ? 'wl.startDelayed' : 'wl.start')}</button>}
+          <button type="button" className="btn btn-lg" disabled={!R.start.ok || (delayShown && delayMin === 0)} onClick={() => void start()}><Play size={16} />{t(delayShown && delayMin > 0 ? 'wl.startDelayed' : 'wl.start')}</button>}
         {R.pause.show && R.phase === 'running' && <button type="button" className="btn btn-quiet" disabled={!R.pause.ok} onClick={() => void send(d, { type: 'washer_action', action: 'pause' })}><Pause size={16} />{t('wl.pause')}</button>}
         {R.stop.show && (R.phase === 'running' || R.phase === 'paused' || R.phase === 'delayed') && <button type="button" className="btn btn-quiet" disabled={!R.stop.ok} onClick={() => void send(d, { type: 'washer_action', action: 'stop' })}><Square size={16} />{t(R.phase === 'delayed' ? 'wl.cancelDelay' : 'wl.stop')}</button>}
       </div>
